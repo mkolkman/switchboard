@@ -4,14 +4,11 @@
  * names the session). It floats over every app, never takes the focus and
  * lets every click through: it only informs, the dialog decides.
  *
- * macOS shows its privacy dialogs from UserNotificationCenter; 1Password's
- * approval is a floating window of its own. Their place comes from the
- * window list (CGWindowListCopyWindowInfo through osascript), which needs no
- * permission as long as no window titles are read.
+ * Where the dialog is comes from the window list (dialog-windows.js).
  */
 
 const { BrowserWindow, screen } = require('electron');
-const { execFile } = require('child_process');
+const { findDialog } = require('./dialog-windows');
 const path = require('path');
 
 const PANEL_WIDTH = 520;
@@ -23,42 +20,6 @@ const GAP = 10;
 const MAX_ROWS = 4;
 // How long to look for the dialog after a request: it shows within a split second.
 const FIND_MS = 3000;
-
-// Prints the bounds of the dialog windows of the given owners as JSON, once
-// they hold still or the time is up: any window of UserNotificationCenter,
-// and a floating one (layer above 0) of 1Password, whose main window may be
-// open too. A macOS dialog grows in as it opens (14x14 to 260x250 in about
-// 0.4 s, overshooting on the way), so its first bounds are not its last.
-const FIND_SCRIPT = `
-ObjC.import('CoreGraphics');
-function dialogs(owners) {
-  const list = ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements, $.kCGNullWindowID));
-  const out = [];
-  for (let i = 0; i < list.count; i++) {
-    const w = list.objectAtIndex(i);
-    const owner = w.objectForKey('kCGWindowOwnerName').js;
-    const layer = w.objectForKey('kCGWindowLayer').js;
-    if (!owners.includes(owner) || (owner !== 'UserNotificationCenter' && layer <= 0)) continue;
-    const b = w.objectForKey('kCGWindowBounds');
-    const r = { owner, x: b.objectForKey('X').js, y: b.objectForKey('Y').js, width: b.objectForKey('Width').js, height: b.objectForKey('Height').js };
-    if (r.width > 40 && r.height > 40) out.push(r);
-  }
-  return out;
-}
-function run(argv) {
-  const end = Date.now() + Number(argv[0]);
-  const owners = argv.slice(1);
-  let last = '';
-  let same = 0;
-  for (;;) {
-    const found = dialogs(owners);
-    const now = JSON.stringify(found);
-    same = found.length && now === last ? same + 1 : 0;
-    last = now;
-    if (same >= 3 || Date.now() > end) return now;
-    delay(0.06);
-  }
-}`;
 
 /** Where the panel goes: centred just under the dialog, else above it, else at the top of the screen. */
 function panelBounds(dialog, height, workArea) {
@@ -126,7 +87,7 @@ class AccessPanel {
     const latest = this.rows[0];
     if (this.placedFor !== latest.id) {
       this.placedFor = latest.id;
-      const dialog = await findDialog(latest.kind === 'op' ? ['1Password', 'UserNotificationCenter'] : ['UserNotificationCenter']);
+      const dialog = await findDialog(latest.kind === 'tcc' ? ['UserNotificationCenter'] : ['1Password', 'UserNotificationCenter'], FIND_MS);
       if (win.isDestroyed() || this.placedFor !== latest.id) return;
       const near = dialog ? { x: dialog.x + dialog.width / 2, y: dialog.y } : screen.getCursorScreenPoint();
       this.dialog = dialog;
@@ -153,20 +114,6 @@ class AccessPanel {
     if (this.win && !this.win.isDestroyed()) this.win.destroy();
     this.win = null;
   }
-}
-
-/** The newest dialog window of these owners, or null when none shows in time. */
-function findDialog(owners) {
-  return new Promise((resolve) => {
-    execFile('/usr/bin/osascript', ['-l', 'JavaScript', '-e', FIND_SCRIPT, String(FIND_MS), ...owners], { timeout: FIND_MS + 3000 }, (err, stdout) => {
-      if (err) return resolve(null);
-      try {
-        const found = JSON.parse(String(stdout).trim() || '[]');
-        // 1Password's own dialog before a macOS one, when both are up.
-        resolve(found.find(w => w.owner === owners[0]) || found[0] || null);
-      } catch { resolve(null); }
-    });
-  });
 }
 
 module.exports = { AccessPanel, panelBounds, panelHeight, PANEL_WIDTH };

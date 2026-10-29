@@ -9,7 +9,10 @@
  *   `log stream` hands both over within milliseconds.
  * - 1Password: its approval is no TCC dialog and logs nothing we can read.
  *   An `op` that is still running after a poll or two waits for it, so `op`
- *   processes are polled; one is done when it exits.
+ *   processes are polled; one is done when it exits. Its SSH agent asks too,
+ *   when a session's `ssh` (git over SSH) opens a new connection; an `ssh`
+ *   runs a while anyway, so it only counts while a 1Password dialog is on
+ *   screen, and is done once that dialog is gone.
  *
  * Either way the process is traced up the process tree to the `claude` of a
  * session. Its command line is shown, `op`'s without arguments that hold a
@@ -18,6 +21,7 @@
  */
 
 const { spawn, execFile } = require('child_process');
+const { findDialog, listWindows } = require('./dialog-windows');
 
 // The services a dialog asks for, in the words the banner uses.
 const SERVICE_LABELS = {
@@ -43,6 +47,8 @@ const SERVICE_LABELS = {
 };
 
 const OP_POLL_MS = 700;
+// How often one `ssh` is checked against the screen before it is let be.
+const SSH_LOOKS = 20;
 // A macOS dialog nobody answered for this long is let go: an answer was missed.
 const TCC_STALE_MS = 10 * 60 * 1000;
 // Claude Code writes a tool call to the transcript a moment after it starts: look again.
@@ -214,8 +220,10 @@ class AccessWatch {
    * bundleId: the app the dialogs name (ai.doctly.switchboard, or Electron
    * in development); send(channel, payload) reaches the window.
    */
-  constructor({ bundleId, send, explain = null, log = console }) {
+  constructor({ bundleId, send, explain = null, log = console, system = {} }) {
     this.bundleId = bundleId;
+    // The machine, swappable in tests.
+    this.system = { pgrep, psTable, findDialog, listWindows, ...system };
     this.explain = explain; // async sessionId → runningToolReason of its transcript
     this.send = send;
     this.log = log;
@@ -283,7 +291,7 @@ class AccessWatch {
       const id = `tcc:${prompt.msgId}`;
       // Known from now on: its answer can come before the process is traced.
       this.early.set(id, null);
-      const { sessionId, command } = traceProcess(await psTable(), prompt.pid, { appPids: [process.pid] });
+      const { sessionId, command } = traceProcess(await this.system.psTable(), prompt.pid, { appPids: [process.pid] });
       const answered = this.early.get(id);
       this.early.delete(id);
       this.add({
@@ -301,25 +309,51 @@ class AccessWatch {
   }
 
   async pollOps() {
-    const pids = await pgrep('op');
+    const { pgrep, psTable, findDialog, listWindows } = this.system;
+    const [opPids, sshPids] = await Promise.all([pgrep('op'), pgrep('ssh')]);
+    const procs = [...opPids.map(pid => ({ pid, kind: 'op' })), ...sshPids.map(pid => ({ pid, kind: 'ssh' }))];
+    const alive = new Set(procs.map(p => `${p.kind}:${p.pid}`));
     const now = Date.now();
-    for (const [pid, seen] of this.ops) {
-      if (pids.includes(pid)) continue;
-      this.ops.delete(pid);
-      if (seen.reported) this.answer(`op:${pid}`, 'done');
+    for (const [key, seen] of this.ops) {
+      if (alive.has(key)) continue;
+      this.ops.delete(key);
+      if (seen.reported) this.answer(key, 'done');
     }
     let table = null;
-    for (const pid of pids) {
-      const seen = this.ops.get(pid);
-      if (!seen) { this.ops.set(pid, { firstSeen: now, reported: false }); continue; }
-      // Still running a poll later: it waits for 1Password's approval.
-      if (seen.reported) continue;
-      seen.reported = true;
+    let dialog; // 1Password's dialog on screen, looked up once per poll and only when an ssh needs it
+    const dialogUp = async () => {
+      if (dialog === undefined) dialog = await findDialog(['1Password'], 0);
+      return !!dialog;
+    };
+    for (const { pid, kind } of procs) {
+      const key = `${kind}:${pid}`;
+      const seen = this.ops.get(key);
+      if (!seen) { this.ops.set(key, { firstSeen: now, reported: false, looks: 0, skip: false }); continue; }
+      if (seen.skip) continue;
+      if (seen.reported) {
+        // An ssh goes on with git's work after the approval: done when the dialog is.
+        if (kind === 'ssh' && !(await dialogUp())) { seen.skip = true; this.answer(key, 'done'); }
+        continue;
+      }
       table = table || await psTable();
       const { sessionId, underApp, command } = traceProcess(table, pid, { appPids: [process.pid] });
-      if (!underApp) continue; // an `op` in a terminal of its own
-      if (/(?:^|\/)op daemon\b/.test(command)) continue; // 1Password CLI's own background process, never waiting
-      this.add({ id: `op:${pid}`, kind: 'op', what: '1Password', sessionId, command: safeOpCommand(command), pid });
+      // Not Switchboard's: an `op` or `ssh` in a terminal of its own, or the
+      // 1Password CLI's own background process, never waiting.
+      if (!underApp || (kind === 'op' && /(?:^|\/)op daemon\b/.test(command))) { seen.skip = true; continue; }
+      if (kind === 'op') {
+        // Still running a poll later: it waits for 1Password's approval.
+        seen.reported = true;
+        this.add({ id: key, kind, what: '1Password', sessionId, command: safeOpCommand(command), pid });
+        continue;
+      }
+      if (await dialogUp()) {
+        seen.reported = true;
+        this.add({ id: key, kind, what: '1Password SSH key', sessionId, command: safeCommand(command), pid });
+        continue;
+      }
+      // What 1Password had on screen, once per ssh: the record if its dialog is ever missed.
+      if (!seen.looks) listWindows(['1Password']).then(w => this.log.info?.(`[access] ssh ${pid} under ${sessionId || 'no session'}, 1Password windows: ${JSON.stringify(w)}`));
+      if (++seen.looks >= SSH_LOOKS) seen.skip = true;
     }
   }
 

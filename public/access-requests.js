@@ -29,7 +29,9 @@ function accessWhy(r) {
 
 /** What a request asks, as the banner's line says it. */
 function accessAsks(r) {
-  return r.kind === 'op' ? 'waits for 1Password' : `asks for ${r.what}`;
+  if (r.kind === 'op') return 'waits for 1Password';
+  if (r.kind === 'ssh') return 'waits for 1Password to use an SSH key';
+  return `asks for ${r.what}`;
 }
 
 function accessTime(iso) {

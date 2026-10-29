@@ -144,3 +144,43 @@ test('AccessWatch: no running tool call after every look means a ! command typed
   assert.equal(sent[1][0], 'access-reason');
   assert.match(sent[1][1].reason.why, /probably a ! command/);
 });
+
+test('AccessWatch pollOps: an op under a session waits for 1Password; an ssh only while its dialog is up', async () => {
+  const sent = [];
+  const logged = [];
+  let running = { op: [711, 801], ssh: [900] };
+  let dialog = null;
+  const table = parsePs(`
+  879     1 /Applications/Switchboard.app/Contents/MacOS/Switchboard /x/pty-daemon.js
+  901   879 claude --resume 553fb866-8f1e-495c-82ba-0a7ae210ec0d
+  711   901 /opt/homebrew/bin/op read op://Private/Bugsnag/token
+  801     1 op daemon
+  900   901 ssh -o SendEnv=GIT_PROTOCOL git@github.com git-upload-pack 'MoveLab-Studio/x.git'
+`);
+  const watch = new AccessWatch({
+    bundleId: 'x', log: { info: (m) => logged.push(m) }, send: (channel, payload) => sent.push([channel, payload]),
+    system: {
+      pgrep: async (name) => running[name] || [],
+      psTable: async () => table,
+      findDialog: async () => dialog,
+      listWindows: async () => [{ owner: '1Password', layer: 0, width: 1226, height: 800 }],
+    },
+  });
+  await watch.pollOps(); // first sight: nothing yet
+  assert.equal(sent.length, 0);
+  await watch.pollOps(); // a poll later: the op waits; the op daemon never; the ssh not without a dialog
+  assert.deepEqual(sent.map(([c, p]) => [c, p.id, p.kind]), [['access-request', 'op:711', 'op']]);
+  await new Promise(r => setImmediate(r));
+  assert.match(logged[0], /ssh 900 under 553fb866.*1Password windows/);
+  dialog = { owner: '1Password', layer: 3, x: 0, y: 0, width: 480, height: 460 };
+  await watch.pollOps(); // the dialog is up: the ssh waits
+  assert.equal(sent.at(-1)[1].id, 'ssh:900');
+  assert.equal(sent.at(-1)[1].sessionId, '553fb866-8f1e-495c-82ba-0a7ae210ec0d');
+  dialog = null;
+  await watch.pollOps(); // approved, ssh goes on with git's work: done all the same
+  assert.deepEqual([sent.at(-1)[0], sent.at(-1)[1].id, sent.at(-1)[1].answer], ['access-answer', 'ssh:900', 'done']);
+  running = { op: [801], ssh: [] };
+  await watch.pollOps(); // the op exits: done
+  assert.deepEqual([sent.at(-1)[0], sent.at(-1)[1].id], ['access-answer', 'op:711']);
+  assert.equal(watch.snapshot().pending.length, 0);
+});
