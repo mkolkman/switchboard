@@ -121,6 +121,22 @@ test('AccessWatch: a request shows at once, its reason follows once the transcri
   assert.deepEqual(sent[1], ['access-reason', { id: 'op:1', reason: { tool: 'Bash', why: 'Because.', detail: '' } }]);
 });
 
+test('AccessWatch: an answer that comes while the dialog is traced still closes it, and a lost one times out', async () => {
+  const sent = [];
+  const watch = new AccessWatch({ bundleId: 'ai.doctly.switchboard', log: {}, send: (channel, payload) => sent.push([channel, payload]) });
+  // The answer arrives while the process tree is still being read.
+  const tracing = watch.onLogMessage(PROMPTING);
+  await watch.onLogMessage(RESULT);
+  await tracing;
+  assert.deepEqual(sent.map(([c, p]) => [c, p.id, p.answer]), [['access-request', 'tcc:15011.574', 'denied']]);
+  assert.equal(watch.snapshot().pending.length, 0);
+  // One whose answer never shows is let go after ten minutes.
+  await watch.add({ id: 'tcc:lost', kind: 'tcc', what: 'x', sessionId: null, command: '', pid: 1 });
+  watch.dropStale(Date.now() + 11 * 60 * 1000);
+  assert.equal(watch.snapshot().pending.length, 0);
+  assert.equal(sent.at(-1)[1].answer, 'unknown');
+});
+
 test('AccessWatch: no running tool call after every look means a ! command typed in the session', async () => {
   const sent = [];
   const watch = new AccessWatch({ bundleId: 'x', log: {}, send: (channel, payload) => sent.push([channel, payload]), explain: async () => null });

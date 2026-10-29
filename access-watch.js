@@ -43,6 +43,8 @@ const SERVICE_LABELS = {
 };
 
 const OP_POLL_MS = 700;
+// A macOS dialog nobody answered for this long is let go: an answer was missed.
+const TCC_STALE_MS = 10 * 60 * 1000;
 // Claude Code writes a tool call to the transcript a moment after it starts: look again.
 const REASON_RETRIES_MS = [0, 400, 1000, 2000];
 // A ! command reaches the transcript only once it has finished, so while its
@@ -220,6 +222,7 @@ class AccessWatch {
     this.pending = new Map(); // id → request still waiting
     this.history = []; // newest last, every request with its answer
     this.ops = new Map(); // op pid → { firstSeen, reported }
+    this.early = new Map(); // tcc id → answer that came before its request was traced
     this.stream = null;
     this.timer = null;
   }
@@ -227,7 +230,17 @@ class AccessWatch {
   start() {
     if (process.platform !== 'darwin') return;
     this.startStream();
-    this.timer = setInterval(() => this.pollOps().catch(err => this.log.warn?.(`[access] op poll: ${err.message}`)), OP_POLL_MS);
+    this.timer = setInterval(() => {
+      this.pollOps().catch(err => this.log.warn?.(`[access] op poll: ${err.message}`));
+      this.dropStale();
+    }, OP_POLL_MS);
+  }
+
+  /** Lets go of macOS requests whose answer never came. */
+  dropStale(now = Date.now()) {
+    for (const entry of this.pending.values()) {
+      if (entry.kind === 'tcc' && now - new Date(entry.at).getTime() > TCC_STALE_MS) this.answer(entry.id, 'unknown');
+    }
   }
 
   stop() {
@@ -267,15 +280,24 @@ class AccessWatch {
     const prompt = parsePrompting(message);
     if (prompt) {
       if (prompt.subject !== this.bundleId) return;
+      const id = `tcc:${prompt.msgId}`;
+      // Known from now on: its answer can come before the process is traced.
+      this.early.set(id, null);
       const { sessionId, command } = traceProcess(await psTable(), prompt.pid, { appPids: [process.pid] });
+      const answered = this.early.get(id);
+      this.early.delete(id);
       this.add({
-        id: `tcc:${prompt.msgId}`, kind: 'tcc', service: prompt.service, what: describeService(prompt.service, command),
+        id, kind: 'tcc', service: prompt.service, what: describeService(prompt.service, command),
         sessionId, command: safeCommand(command), pid: prompt.pid,
-      });
+      }, answered);
       return;
     }
     const result = parseResult(message);
-    if (result && this.pending.has(`tcc:${result.msgId}`)) this.answer(`tcc:${result.msgId}`, result.allowed ? 'allowed' : 'denied');
+    if (!result) return;
+    const id = `tcc:${result.msgId}`;
+    const answer = result.allowed ? 'allowed' : 'denied';
+    if (this.early.has(id)) this.early.set(id, answer);
+    else if (this.pending.has(id)) this.answer(id, answer);
   }
 
   async pollOps() {
@@ -302,13 +324,15 @@ class AccessWatch {
   }
 
   /** A request shows at once; why it is asked follows when the transcript has it. */
-  async add(request) {
-    const entry = { ...request, reason: null, at: new Date().toISOString(), answer: null };
-    this.pending.set(entry.id, entry);
+  async add(request, answered = null) {
+    const at = new Date().toISOString();
+    // Answered while it was being traced: in the history, never waiting.
+    const entry = { ...request, reason: null, at, answer: answered, answeredAt: answered ? at : undefined };
+    if (!answered) this.pending.set(entry.id, entry);
     this.history.push(entry);
     if (this.history.length > 200) this.history.splice(0, this.history.length - 200);
     this.send('access-request', entry);
-    if (!request.sessionId || !this.explain) return;
+    if (answered || !request.sessionId || !this.explain) return;
     for (const wait of REASON_RETRIES_MS) {
       if (wait) await new Promise(r => setTimeout(r, wait));
       try { entry.reason = await this.explain(request.sessionId); } catch (err) { this.log.warn?.(`[access] why: ${err.message}`); return; }
