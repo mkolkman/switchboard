@@ -171,13 +171,22 @@ test('AccessWatch pollOps: an op under a session waits for 1Password; an ssh onl
   await watch.pollOps(); // a poll later: the op waits; the op daemon never; the ssh not without a dialog
   assert.deepEqual(sent.map(([c, p]) => [c, p.id, p.kind]), [['access-request', 'op:711', 'op']]);
   await new Promise(r => setImmediate(r));
-  assert.match(logged[0], /ssh 900 under 553fb866.*1Password windows/);
+  assert.ok(logged.some(m => /ssh 900 under 553fb866.*1Password windows/.test(m)));
   dialog = { owner: '1Password', layer: 3, x: 0, y: 0, width: 480, height: 460 };
   await watch.pollOps(); // the dialog is up: the ssh waits
   assert.equal(sent.at(-1)[1].id, 'ssh:900');
   assert.equal(sent.at(-1)[1].sessionId, '553fb866-8f1e-495c-82ba-0a7ae210ec0d');
   dialog = null;
-  await watch.pollOps(); // approved, ssh goes on with git's work: done all the same
+  await watch.pollOps(); // out of the window list for a moment: still waiting
+  await watch.pollOps();
+  assert.equal(sent.at(-1)[0], 'access-request');
+  dialog = { owner: '1Password', layer: 3, x: 0, y: 0, width: 480, height: 460 };
+  await watch.pollOps(); // back: the count starts over
+  dialog = null;
+  await watch.pollOps();
+  await watch.pollOps();
+  assert.equal(sent.at(-1)[0], 'access-request');
+  await watch.pollOps(); // gone three polls in a row: approved, ssh goes on with git's work, done all the same
   assert.deepEqual([sent.at(-1)[0], sent.at(-1)[1].id, sent.at(-1)[1].answer], ['access-answer', 'ssh:900', 'done']);
   running = { op: [801], ssh: [] };
   await watch.pollOps(); // the op exits: done

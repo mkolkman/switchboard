@@ -49,6 +49,9 @@ const SERVICE_LABELS = {
 const OP_POLL_MS = 700;
 // How often one `ssh` is checked against the screen before it is let be.
 const SSH_LOOKS = 20;
+// A dialog can drop out of the window list for a moment (focus, a redraw):
+// an ssh is done only once its dialog stayed away this many polls in a row.
+const SSH_GONE_POLLS = 3;
 // A macOS dialog nobody answered for this long is let go: an answer was missed.
 const TCC_STALE_MS = 10 * 60 * 1000;
 // Claude Code writes a tool call to the transcript a moment after it starts: look again.
@@ -317,7 +320,10 @@ class AccessWatch {
     for (const [key, seen] of this.ops) {
       if (alive.has(key)) continue;
       this.ops.delete(key);
-      if (seen.reported) this.answer(key, 'done');
+      if (seen.reported) {
+        this.log.info?.(`[access] ${key} exited after ${now - seen.reportedAt} ms`);
+        this.answer(key, 'done');
+      }
     }
     let table = null;
     let dialog; // 1Password's dialog on screen, looked up once per poll and only when an ssh needs it
@@ -332,7 +338,12 @@ class AccessWatch {
       if (seen.skip) continue;
       if (seen.reported) {
         // An ssh goes on with git's work after the approval: done when the dialog is.
-        if (kind === 'ssh' && !(await dialogUp())) { seen.skip = true; this.answer(key, 'done'); }
+        if (kind !== 'ssh') continue;
+        if (await dialogUp()) { seen.gone = 0; continue; }
+        if (++seen.gone < SSH_GONE_POLLS) continue;
+        seen.skip = true;
+        listWindows(['1Password']).then(w => this.log.info?.(`[access] ${key} done after ${now - seen.reportedAt} ms, 1Password windows: ${JSON.stringify(w)}`));
+        this.answer(key, 'done');
         continue;
       }
       table = table || await psTable();
@@ -343,11 +354,16 @@ class AccessWatch {
       if (kind === 'op') {
         // Still running a poll later: it waits for 1Password's approval.
         seen.reported = true;
+        seen.reportedAt = now;
+        this.log.info?.(`[access] ${key} under ${sessionId || 'no session'} waits for 1Password`);
         this.add({ id: key, kind, what: '1Password', sessionId, command: safeOpCommand(command), pid });
         continue;
       }
       if (await dialogUp()) {
         seen.reported = true;
+        seen.reportedAt = now;
+        seen.gone = 0;
+        this.log.info?.(`[access] ${key} under ${sessionId || 'no session'} waits for 1Password, dialog: ${JSON.stringify(dialog)}`);
         this.add({ id: key, kind, what: '1Password SSH key', sessionId, command: safeCommand(command), pid });
         continue;
       }
