@@ -49,9 +49,8 @@ const SERVICE_LABELS = {
 const OP_POLL_MS = 700;
 // How often one `ssh` is checked against the screen before it is let be.
 const SSH_LOOKS = 20;
-// A dialog can drop out of the window list for a moment (focus, a redraw):
-// an ssh is done only once its dialog stayed away this many polls in a row.
-const SSH_GONE_POLLS = 3;
+// An ssh is done once its dialog stayed away this many polls in a row.
+const SSH_GONE_POLLS = 1;
 // A macOS dialog nobody answered for this long is let go: an answer was missed.
 const TCC_STALE_MS = 10 * 60 * 1000;
 // Claude Code writes a tool call to the transcript a moment after it starts: look again.
@@ -322,7 +321,7 @@ class AccessWatch {
       if (dialog === undefined) dialog = await findDialog(['1Password'], 0);
       return !!dialog;
     };
-    // A reported ssh is done once 1Password's dialog stayed away a few polls,
+    // A reported ssh is done once 1Password's dialog is gone,
     // whether or not the ssh still runs: after the approval it goes on with
     // git's work, and it can also end (or be replaced) while the dialog waits.
     const sshDone = async (key, seen) => {
