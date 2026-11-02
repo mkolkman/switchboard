@@ -40,7 +40,8 @@ const grafanaViewState = {
     live: false, liveTimer: null, lines: [], query: '', loading: false, error: null,
     checked: new Set(), open: null, context: new Map(), question: '',
   },
-  alertSeries: new Map(), // alert uid → its query's series
+  // The alert page's graph: its range or zoom, whether the others show, and its series.
+  alertChart: { uid: null, range: '24h', zoom: null, showAll: false, data: null, key: null, loading: false, at: 0, details: false },
   sessions: new Map(), // 'alert:<uid>' or 'logs:<platform>' → the session started there
   splitSession: null,
 };
@@ -343,51 +344,128 @@ function renderGrafanaSetup() {
 
 // --- An alert ---
 
-function grafanaLineChart(series, w = 640, h = 140) {
-  const all = series.flatMap(s => s.points).filter(([, v]) => Number.isFinite(v));
-  if (all.length < 2) return '<div class="gh-muted">No data for this query in the last hour.</div>';
-  const t0 = Math.min(...all.map(p => p[0])), t1 = Math.max(...all.map(p => p[0]));
-  const lo = Math.min(0, ...all.map(p => p[1])), hi = Math.max(...all.map(p => p[1]));
-  const x = (t) => 4 + ((t - t0) / Math.max(t1 - t0, 1)) * (w - 8);
-  const y = (v) => h - 14 - ((v - lo) / Math.max(hi - lo, 1e-9)) * (h - 24);
-  const hues = [230, 150, 30, 330, 190, 60, 280, 0];
-  const lines = series.map((s, i) => `<polyline fill="none" stroke="hsl(${hues[i % hues.length]},70%,65%)" stroke-width="1.5" points="${s.points.filter(([, v]) => Number.isFinite(v)).map(([t, v]) => `${x(t).toFixed(1)},${y(v).toFixed(1)}`).join(' ')}"/>`).join('');
-  const fmt = (v) => (Math.abs(v) >= 100 ? Math.round(v) : Number(v.toPrecision(3)));
-  return `<svg class="gfv-chart" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${lines}
-      <text x="4" y="10" class="gfv-chart-t">${fmt(hi)}</text><text x="4" y="${h - 2}" class="gfv-chart-t">${new Date(t0 * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</text>
-      <text x="${w - 4}" y="${h - 2}" text-anchor="end" class="gfv-chart-t">${new Date(t1 * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</text></svg>`;
+// How long an alert's graph is trusted before it is read again.
+const ALERT_CHART_FRESH_MS = 60 * 1000;
+
+/** "12 min", "3 h 5 min", "2 d 4 h": how long since an ISO time. */
+function grafanaDuration(iso) {
+  const mins = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 60000));
+  if (!Number.isFinite(mins)) return '';
+  if (mins < 60) return `${mins} min`;
+  if (mins < 24 * 60) return `${Math.floor(mins / 60)} h${mins % 60 ? ` ${mins % 60} min` : ''}`;
+  const hours = Math.floor(mins / 60);
+  return `${Math.floor(hours / 24)} d${hours % 24 ? ` ${hours % 24} h` : ''}`;
+}
+
+/** "Firing since 19:38 (12 min)", with the day when it is not today. */
+function grafanaSinceText(a) {
+  const state = a.state === 'firing' ? 'Firing' : a.state === 'pending' ? 'Pending' : '';
+  if (!state || !a.activeAt) return state ? `${state}` : 'Not firing';
+  const d = new Date(a.activeAt);
+  const today = d.toDateString() === new Date().toDateString();
+  const when = today ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  return `${state} since ${when} (${grafanaDuration(a.activeAt)})`;
+}
+
+/** The alert page's graph state, for this alert: a new alert starts at 24 hours. */
+function grafanaAlertChart(uid) {
+  const s = grafanaViewState;
+  if (s.alertChart.uid !== uid) s.alertChart = { uid, range: '24h', zoom: null, showAll: false, data: null, key: null, loading: false, at: 0, details: false };
+  return s.alertChart;
+}
+
+function grafanaAlertChartKey(chart) {
+  return chart.zoom ? `zoom:${chart.zoom.start}-${chart.zoom.end}` : chart.range;
 }
 
 function grafanaAlertHtml(a) {
   if (!a) return '<div class="ghv-empty">This alert rule is gone.</div>';
-  const s = grafanaViewState;
-  const series = s.alertSeries.get(a.uid);
+  const chart = grafanaAlertChart(a.uid);
   const platform = grafanaPlatform(a.platform);
   const notes = [a.annotations?.summary, a.annotations?.description].filter(Boolean).join('\n\n');
   const labels = Object.entries(a.labels || {});
-  return `<div class="gfv-page">
+  const firing = a.instances.filter(i => i.state === 'firing').length;
+  const pending = a.instances.filter(i => i.state === 'pending').length;
+  const counts = [firing && `${firing} firing`, pending && `${pending} pending`].filter(Boolean).join(', ');
+  const model = chart.data && !chart.data.error ? alertChartModel(a, chart.data, { showAll: chart.showAll }) : null;
+  const what = model?.compare ? `Now and ${escapeHtml(model.compare.offset)} ago${model.unit ? `, per minute` : ''}` : 'The alert\'s query';
+  let graph;
+  if (!chart.data) graph = '<div class="gfa-chart gfa-chart--empty gh-muted">Loading…</div>';
+  else if (chart.data.error) graph = `<div class="gfa-chart gfa-chart--empty gh-muted">${escapeHtml(chart.data.error)}</div>`;
+  else if (!model.items.length) graph = '<div class="gfa-chart gfa-chart--empty gh-muted">No data for this query in this range.</div>';
+  else graph = `<div class="gfa-chart" id="gfa-chart"></div><div class="gfa-hint gh-muted">${model.compare ? 'Solid: now. Dotted: the same time ' + escapeHtml(model.compare.offset) + ' earlier. ' : ''}Drag across the graph to zoom in, double-click to zoom out.</div>`;
+  return `<div class="gfv-page gfa-page">
       <div class="gfv-title"><span class="gfv-pill gfv-pill--${gfvAttr(a.state)}">${escapeHtml(a.state)}</span>${escapeHtml(a.title)}</div>
-      <div class="gfv-meta">${platform ? `<span class="gfv-plat">${escapeHtml(platform.label)}</span>` : '<span>infrastructure</span>'}<span>${escapeHtml(a.group)}</span>
-        ${a.activeAt ? `<span>since ${escapeHtml(formatDate(new Date(a.activeAt)))}</span>` : ''}${a.value != null ? `<span>value ${escapeHtml(String(a.value))}</span>` : ''}
+      <div class="gfv-meta">${platform ? `<span class="gfv-plat">${escapeHtml(platform.label)}</span>` : '<span>infrastructure</span>'}
+        <span>${escapeHtml(grafanaSinceText(a))}</span>${counts ? `<span>${escapeHtml(counts)}</span>` : ''}
         <span class="ws-flex"></span>
         <button type="button" class="ws-ghost" id="gfv-alert-open">${PICONS.open(12)}<span>Open in Grafana</span></button>
         <button type="button" class="ws-btn ws-btn--sm" id="gfv-alert-claude">${ICONS.claude(12)}<span>Ask Claude</span></button></div>
       ${notes ? `<div class="gfv-notes gh-md">${githubMarkdown(notes)}</div>` : ''}
-      <div class="gfv-sec"><div class="gh-sec-h">Query, the hour around it</div>${series ? grafanaLineChart(series) : '<div class="gh-muted">Loading…</div>'}
-        <pre class="gfv-query">${escapeHtml(a.query)}</pre></div>
-      ${a.instances.length ? `<div class="gfv-sec"><div class="gh-sec-h">Instances</div>${a.instances.map(i => `<div class="gfv-inst"><span class="gfv-dot gfv-dot--${gfvAttr(i.state)}"></span>${Object.entries(i.labels).filter(([k]) => !k.startsWith('__') && k !== 'alertname' && k !== 'grafana_folder').map(([k, v]) => `<span class="gfv-label">${escapeHtml(k)}=${escapeHtml(v)}</span>`).join('')}${i.value != null ? `<span class="gh-muted">${escapeHtml(String(i.value))}</span>` : ''}</div>`).join('')}</div>` : ''}
-      ${labels.length ? `<div class="gfv-sec"><div class="gh-sec-h">Labels</div>${labels.map(([k, v]) => `<span class="gfv-label">${escapeHtml(k)}=${escapeHtml(v)}</span>`).join('')}</div>` : ''}
+      <div class="gfv-sec">
+        <div class="gfa-sec-h"><div class="gh-sec-h">${what}</div>${alertChartControlsHtml(chart)}</div>
+        ${graph}
+        ${model && model.primary.length ? alertLegendHtml(model, chart.showAll) : ''}
+      </div>
+      <details class="gfa-details" id="gfa-details"${chart.details ? ' open' : ''}><summary>Details</summary>
+        <div class="gfa-detail"><span class="gh-muted">Rule group</span> ${escapeHtml(a.group)}</div>
+        ${a.condition ? `<div class="gfa-detail"><span class="gh-muted">Fires when</span> ${escapeHtml(grafanaConditionText(a.condition))}</div>` : ''}
+        <pre class="gfv-query">${escapeHtml(a.query)}</pre>
+        ${labels.length ? `<div class="gfa-detail">${labels.map(([k, v]) => `<span class="gfv-label">${escapeHtml(k)}=${escapeHtml(v)}</span>`).join('')}</div>` : ''}
+      </details>
     </div>`;
+}
+
+/** A rule's condition in words: "the value is outside 0.25 to 5". */
+function grafanaConditionText(c) {
+  const [a, b] = c.params.map(formatAlertValue);
+  return {
+    gt: `the value is above ${a}`, lt: `the value is below ${a}`,
+    outside_range: `the value is outside ${a} to ${b}`, within_range: `the value is between ${a} and ${b}`,
+  }[c.type] || `${c.type} ${c.params.join(', ')}`;
+}
+
+/** Read the alert's series for the chart's range (or zoom), unless they are fresh. */
+function loadGrafanaAlertChart(a) {
+  const chart = grafanaAlertChart(a.uid);
+  const key = grafanaAlertChartKey(chart);
+  if (chart.loading === key || (chart.key === key && Date.now() - chart.at < ALERT_CHART_FRESH_MS)) return;
+  chart.loading = key;
+  const end = chart.zoom ? chart.zoom.end : Math.floor(Date.now() / 1000);
+  const start = chart.zoom ? chart.zoom.start : end - ALERT_CHART_RANGES.find(([id]) => id === chart.range)[1];
+  const instances = a.instances.map(i => i.labels);
+  window.api.getGrafanaAlertSeries({ query: a.query, start, end, instances }).then((r) => {
+    const now = grafanaViewState.alertChart;
+    if (now !== chart || chart.loading !== key) return;
+    chart.loading = false;
+    chart.key = key;
+    chart.at = Date.now();
+    chart.data = r?.error ? { error: r.error } : r;
+    const s = grafanaViewState;
+    if (s.selected.kind === 'alert' && s.selected.id === a.uid) renderGrafanaMain();
+  });
 }
 
 function bindGrafanaAlert() {
   const s = grafanaViewState;
   const a = s.alerts?.find(x => x.uid === s.selected.id);
   if (!a) return;
-  if (!s.alertSeries.has(a.uid)) {
-    window.api.getGrafanaAlertSeries({ query: a.query, activeAt: a.activeAt }).then(r => {
-      s.alertSeries.set(a.uid, r?.series || []);
-      if (s.selected.kind === 'alert' && s.selected.id === a.uid) renderGrafanaMain();
+  const chart = grafanaAlertChart(a.uid);
+  loadGrafanaAlertChart(a);
+  const root = grafanaViewer.querySelector('.gfa-page');
+  const repaint = () => { renderGrafanaMain(); loadGrafanaAlertChart(a); };
+  root.querySelectorAll('[data-alert-range]').forEach(b => { b.onclick = () => { chart.range = b.dataset.alertRange; chart.zoom = null; repaint(); }; });
+  const out = root.querySelector('[data-alert-zoom-out]');
+  if (out) out.onclick = () => { chart.zoom = null; repaint(); };
+  const all = root.querySelector('[data-alert-all]');
+  if (all) all.onclick = () => { chart.showAll = !chart.showAll; renderGrafanaMain(); };
+  const details = root.querySelector('#gfa-details');
+  details.ontoggle = () => { chart.details = details.open; };
+  if (chart.data && !chart.data.error) {
+    drawAlertChart(root.querySelector('#gfa-chart'), alertChartModel(a, chart.data, { showAll: chart.showAll }), {
+      legend: root.querySelector('.gfa-legend'),
+      onZoom: (start, end) => { chart.zoom = start ? { start, end } : null; repaint(); },
     });
   }
   grafanaViewer.querySelector('#gfv-alert-open').onclick = () => window.api.openExternal(`${s.config.url}/alerting/grafana/${encodeURIComponent(a.uid)}/view`);

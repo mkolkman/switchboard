@@ -64,3 +64,27 @@ test('shapeBusiness: per product, now and one window back, app medians only', ()
   assert.equal(wr.training.new_enrollments['7d'], 30);
   assert.deepEqual(products.nohrd.workouts.channels.commercial['7d'], { now: 40, before: null });
 });
+
+const { comparisonOf, keepAlertSeries, ruleCondition } = require('../grafana');
+
+test('comparisonOf: a query of X against X a while back gives X and the offset', () => {
+  const x = 'sum by (env, operation_name) (rate(mlc_graphql_operation_duration_seconds_count{env="prod"}[15m]))';
+  const c = comparisonOf(`${x} / (sum by (env, operation_name) (rate(mlc_graphql_operation_duration_seconds_count{env="prod"}[15m] offset 1w)) > 0)`);
+  assert.deepEqual(c, { numerator: x, offset: '1w', offsetSeconds: 604800, perMinute: true });
+  // A ratio of two different things, or no ratio at all, is no comparison.
+  assert.equal(comparisonOf('sum(increase(mlc_http_requests_total{status=~"5.."}[10m])) / (sum(increase(mlc_http_requests_total[10m])) >= 20)'), null);
+  assert.equal(comparisonOf('up{job="snapshot-store"}'), null);
+  assert.equal(comparisonOf('a{x="1/2"} offset 1d'), null);
+});
+
+test('keepAlertSeries: every alerting series, then the busiest others', () => {
+  const s = (name, peak) => ({ labels: { operation_name: name }, points: [[0, peak]] });
+  const kept = keepAlertSeries([s('quiet', 0), s('busy', 9), s('firing', 0), s('mid', 3)], [{ operation_name: 'firing', env: 'prod' }], 2);
+  assert.deepEqual(kept.map(k => k.labels.operation_name), ['firing', 'busy', 'mid']);
+});
+
+test('ruleCondition: the threshold of the rule\'s condition', () => {
+  const rule = { condition: 'C', data: [{ refId: 'A', model: { expr: 'x' } }, { refId: 'C', model: { type: 'threshold', conditions: [{ evaluator: { type: 'outside_range', params: [0.25, 5] } }] } }] };
+  assert.deepEqual(ruleCondition(rule), { type: 'outside_range', params: [0.25, 5] });
+  assert.equal(ruleCondition({ condition: 'B', data: [{ refId: 'B', model: { type: 'math' } }] }), null);
+});

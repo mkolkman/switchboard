@@ -110,12 +110,38 @@ function alertApps(text) {
 }
 
 /**
+ * What an alert rule fires on, from its definition: the threshold of its
+ * condition { type: 'gt' | 'lt' | 'outside_range' | 'within_range' | ..., params }, or null.
+ */
+function ruleCondition(rule) {
+  const node = (rule?.data || []).find(d => d.refId === rule.condition);
+  const evaluator = node?.model?.type === 'threshold' ? node.model.conditions?.[0]?.evaluator : null;
+  return evaluator?.type ? { type: evaluator.type, params: (evaluator.params || []).map(Number).filter(Number.isFinite) } : null;
+}
+
+// The rules' definitions change rarely: read again after this long.
+const RULE_DEFS_MS = 5 * 60 * 1000;
+let ruleDefs = { at: 0, conditions: new Map() };
+
+/** Each rule's condition by uid; an empty map when the definitions cannot be read. */
+async function ruleConditions() {
+  if (Date.now() - ruleDefs.at < RULE_DEFS_MS) return ruleDefs.conditions;
+  try {
+    const rules = await api('/api/v1/provisioning/alert-rules');
+    ruleDefs = { at: Date.now(), conditions: new Map((rules || []).map(r => [r.uid, ruleCondition(r)])) };
+  } catch {
+    ruleDefs = { at: Date.now() - RULE_DEFS_MS + 60 * 1000, conditions: ruleDefs.conditions };
+  }
+  return ruleDefs.conditions;
+}
+
+/**
  * Every Grafana-managed alert rule with its state, firing first, then pending,
  * then the rest by name: { uid, title, group, folder, state, health, query,
- * labels, annotations, activeAt, value, platform, apps, instances }.
+ * labels, annotations, activeAt, value, platform, apps, instances, condition }.
  */
 async function getAlerts() {
-  const data = await api('/api/prometheus/grafana/api/v1/rules');
+  const [data, conditions] = await Promise.all([api('/api/prometheus/grafana/api/v1/rules'), ruleConditions()]);
   const rules = [];
   for (const group of data?.data?.groups || []) {
     for (const r of group.rules || []) {
@@ -138,6 +164,7 @@ async function getAlerts() {
         instances: active.map(a => ({ state: /alerting|firing/i.test(a.state || '') ? 'firing' : String(a.state || '').toLowerCase(), labels: a.labels || {}, activeAt: a.activeAt || null, value: a.value ?? null })),
         platform: alertPlatform(`${r.query || ''} ${JSON.stringify(r.labels || {})}`),
         apps: alertApps(r.query),
+        condition: conditions.get(r.uid) || null,
       });
     }
   }
@@ -276,14 +303,93 @@ async function getLogContext({ labels, ts, around = 20 }) {
   return { lines };
 }
 
-/** An alert's own query over the hour around it (or the last hour), for its graph. */
-async function getAlertSeries({ query, activeAt }) {
-  const at = activeAt ? Math.floor(Date.parse(activeAt) / 1000) : Math.floor(Date.now() / 1000);
-  const end = Math.min(Math.floor(Date.now() / 1000), at + 1800);
-  const start = end - 3600;
-  if (!String(query || '').trim()) return { series: [] };
-  const series = await promRange(query, { start, end, step: 60 }).catch(() => []);
-  return { series: series.slice(0, 8) };
+// --- An alert's graph ---
+
+// The firing and pending series are always kept; of the rest, this many of the busiest.
+const ALERT_SERIES_KEEP = 40;
+// About this many points across the graph, whatever the range.
+const ALERT_POINTS = 288;
+const DURATION_SECONDS = { s: 1, m: 60, h: 3600, d: 86400, w: 604800, y: 31536000 };
+
+/** Where `op` sits in an expression outside any brackets, quotes or label sets, or -1. */
+function topLevelIndex(expr, op) {
+  let depth = 0;
+  let quote = null;
+  for (let i = 0; i < expr.length; i++) {
+    const c = expr[i];
+    if (quote) { if (c === '\\') i++; else if (c === quote) quote = null; continue; }
+    if (c === '"' || c === "'" || c === '`') quote = c;
+    else if ('([{'.includes(c)) depth++;
+    else if (')]}'.includes(c)) depth--;
+    else if (c === op && depth === 0) return i;
+  }
+  return -1;
+}
+
+/**
+ * A query that compares now with an earlier time, as `X / (X offset 1w)`:
+ * { numerator, offset, offsetSeconds, perMinute }, or null. Its graph then
+ * shows X now and X then, which says more than their ratio.
+ */
+function comparisonOf(query) {
+  const q = String(query || '').trim();
+  const i = topLevelIndex(q, '/');
+  if (i < 0) return null;
+  const numerator = q.slice(0, i).trim();
+  const denominator = q.slice(i + 1);
+  const m = /\boffset\s+(\d+)([smhdwy])\b/.exec(denominator);
+  const metric = /([a-zA-Z_:][\w:]*)\s*\{/.exec(numerator)?.[1];
+  if (!m || !metric || /\boffset\b/.test(numerator) || !denominator.includes(metric)) return null;
+  return { numerator, offset: `${m[1]}${m[2]}`, offsetSeconds: Number(m[1]) * DURATION_SECONDS[m[2]], perMinute: /\b(?:i?rate)\s*\(/.test(numerator) };
+}
+
+/** Whether a series is one of an alert's instances: every label of the series is the instance's. */
+function seriesOfInstance(labels, instanceLabels) {
+  const keys = Object.keys(labels || {});
+  return keys.length > 0 && keys.every(k => instanceLabels?.[k] === labels[k]);
+}
+
+/** The series worth sending: every one an instance alerts on, then the busiest few. */
+function keepAlertSeries(series, instances, keep = ALERT_SERIES_KEEP) {
+  const peak = (s) => Math.max(0, ...[...s.points, ...(s.before || [])].map(([, v]) => (Number.isFinite(v) ? Math.abs(v) : 0)));
+  const alerting = [];
+  const rest = [];
+  for (const s of series) (instances.some(i => seriesOfInstance(s.labels, i)) ? alerting : rest).push(s);
+  return [...alerting, ...rest.sort((a, b) => peak(b) - peak(a)).slice(0, keep)];
+}
+
+/**
+ * An alert's query from start to end (unix seconds), for its graph: the
+ * series of its instances (labels as getAlerts gives them) and the busiest
+ * others, how many there are in all, and for a comparison with an earlier
+ * time each series then (before) beside now.
+ */
+async function getAlertSeries({ query, start, end, instances = [] }) {
+  const now = Math.floor(Date.now() / 1000);
+  end = Math.min(Number(end) || now, now);
+  start = Math.min(Number(start) || end - 86400, end - 60);
+  const step = Math.max(15, Math.ceil((end - start) / ALERT_POINTS / 15) * 15);
+  const range = { start, end, step };
+  if (!String(query || '').trim()) return { ...range, series: [], total: 0, compare: null };
+  const compare = comparisonOf(query);
+  let series;
+  if (compare) {
+    const back = compare.offsetSeconds;
+    const [current, earlier] = await Promise.all([
+      promRange(compare.numerator, range),
+      promRange(compare.numerator, { start: start - back, end: end - back, step }).catch(() => []),
+    ]);
+    const key = (labels) => JSON.stringify(Object.entries(labels).sort());
+    const then = new Map(earlier.map(s => [key(s.labels), s.points.map(([t, v]) => [t + back, v])]));
+    series = current.map(s => ({ ...s, before: then.get(key(s.labels)) || [] }));
+  } else {
+    series = await promRange(query, range);
+  }
+  return {
+    ...range, total: series.length,
+    series: keepAlertSeries(series, instances.map(i => i?.labels || i || {})),
+    compare: compare && { offset: compare.offset, perMinute: compare.perMinute },
+  };
 }
 
 // --- Business figures (the backends' business_* gauges) ---
@@ -443,6 +549,6 @@ function asResult(promise) {
 module.exports = {
   PLATFORMS, DEFAULT_URL, URL_SERVICE, TOKEN_SERVICE, ACCOUNT,
   getConfig, saveConfig, getAlerts, getTargets, getDashboards, getVitals, getLogs, getLogContext, getAlertSeries, getBusiness, serverFlags,
-  shapeBusiness, businessQueries,
+  shapeBusiness, businessQueries, comparisonOf, keepAlertSeries, seriesOfInstance, ruleCondition,
   alertPlatform, alertApps, logQuery, serviceOf, sessionToolsNote, asResult,
 };
