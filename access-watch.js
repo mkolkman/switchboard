@@ -317,33 +317,43 @@ class AccessWatch {
     const procs = [...opPids.map(pid => ({ pid, kind: 'op' })), ...sshPids.map(pid => ({ pid, kind: 'ssh' }))];
     const alive = new Set(procs.map(p => `${p.kind}:${p.pid}`));
     const now = Date.now();
-    for (const [key, seen] of this.ops) {
-      if (alive.has(key)) continue;
-      this.ops.delete(key);
-      if (seen.reported) {
-        this.log.info?.(`[access] ${key} exited after ${now - seen.reportedAt} ms`);
-        this.answer(key, 'done');
-      }
-    }
-    let table = null;
     let dialog; // 1Password's dialog on screen, looked up once per poll and only when an ssh needs it
     const dialogUp = async () => {
       if (dialog === undefined) dialog = await findDialog(['1Password'], 0);
       return !!dialog;
     };
+    // A reported ssh is done once 1Password's dialog stayed away a few polls,
+    // whether or not the ssh still runs: after the approval it goes on with
+    // git's work, and it can also end (or be replaced) while the dialog waits.
+    const sshDone = async (key, seen) => {
+      if (await dialogUp()) { seen.gone = 0; return false; }
+      if (++seen.gone < SSH_GONE_POLLS) return false;
+      listWindows(['1Password']).then(w => this.log.info?.(`[access] ${key} done after ${now - seen.reportedAt} ms, 1Password windows: ${JSON.stringify(w)}`));
+      this.answer(key, 'done');
+      return true;
+    };
+    for (const [key, seen] of this.ops) {
+      if (alive.has(key)) continue;
+      if (seen.reported && !seen.skip && key.startsWith('ssh:')) {
+        if (!seen.exited) this.log.info?.(`[access] ${key} exited after ${now - seen.reportedAt} ms`);
+        seen.exited = true;
+        if (await sshDone(key, seen)) this.ops.delete(key);
+        continue;
+      }
+      this.ops.delete(key);
+      if (seen.reported && !seen.skip) {
+        this.log.info?.(`[access] ${key} exited after ${now - seen.reportedAt} ms`);
+        this.answer(key, 'done');
+      }
+    }
+    let table = null;
     for (const { pid, kind } of procs) {
       const key = `${kind}:${pid}`;
       const seen = this.ops.get(key);
       if (!seen) { this.ops.set(key, { firstSeen: now, reported: false, looks: 0, skip: false }); continue; }
       if (seen.skip) continue;
       if (seen.reported) {
-        // An ssh goes on with git's work after the approval: done when the dialog is.
-        if (kind !== 'ssh') continue;
-        if (await dialogUp()) { seen.gone = 0; continue; }
-        if (++seen.gone < SSH_GONE_POLLS) continue;
-        seen.skip = true;
-        listWindows(['1Password']).then(w => this.log.info?.(`[access] ${key} done after ${now - seen.reportedAt} ms, 1Password windows: ${JSON.stringify(w)}`));
-        this.answer(key, 'done');
+        if (kind === 'ssh' && await sshDone(key, seen)) seen.skip = true;
         continue;
       }
       table = table || await psTable();
@@ -355,7 +365,7 @@ class AccessWatch {
         // Still running a poll later: it waits for 1Password's approval.
         seen.reported = true;
         seen.reportedAt = now;
-        this.log.info?.(`[access] ${key} under ${sessionId || 'no session'} waits for 1Password`);
+        this.log.info?.(`[access] ${key} under ${sessionId || 'no session'} waits for 1Password (${safeOpCommand(command)})`);
         this.add({ id: key, kind, what: '1Password', sessionId, command: safeOpCommand(command), pid });
         continue;
       }
@@ -363,7 +373,7 @@ class AccessWatch {
         seen.reported = true;
         seen.reportedAt = now;
         seen.gone = 0;
-        this.log.info?.(`[access] ${key} under ${sessionId || 'no session'} waits for 1Password, dialog: ${JSON.stringify(dialog)}`);
+        this.log.info?.(`[access] ${key} under ${sessionId || 'no session'} waits for 1Password (${safeCommand(command)}), dialog: ${JSON.stringify(dialog)}`);
         this.add({ id: key, kind, what: '1Password SSH key', sessionId, command: safeCommand(command), pid });
         continue;
       }

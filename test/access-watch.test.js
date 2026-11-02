@@ -188,6 +188,23 @@ test('AccessWatch pollOps: an op under a session waits for 1Password; an ssh onl
   assert.equal(sent.at(-1)[0], 'access-request');
   await watch.pollOps(); // gone three polls in a row: approved, ssh goes on with git's work, done all the same
   assert.deepEqual([sent.at(-1)[0], sent.at(-1)[1].id, sent.at(-1)[1].answer], ['access-answer', 'ssh:900', 'done']);
+  // An ssh that ends while 1Password's dialog still waits: the request stays until the dialog goes.
+  running = { op: [711, 801], ssh: [950] };
+  table.set(950, { ppid: 901, command: 'ssh git@github.com git-upload-pack x' });
+  dialog = { owner: '1Password', layer: 101, x: 0, y: 0, width: 400, height: 370 };
+  await watch.pollOps();
+  await watch.pollOps();
+  assert.equal(sent.at(-1)[1].id, 'ssh:950');
+  running = { op: [711, 801], ssh: [] };
+  await watch.pollOps();
+  await watch.pollOps();
+  assert.equal(sent.at(-1)[0], 'access-request');
+  dialog = null;
+  await watch.pollOps();
+  await watch.pollOps();
+  assert.equal(sent.at(-1)[0], 'access-request');
+  await watch.pollOps();
+  assert.deepEqual([sent.at(-1)[0], sent.at(-1)[1].id, sent.at(-1)[1].answer], ['access-answer', 'ssh:950', 'done']);
   running = { op: [801], ssh: [] };
   await watch.pollOps(); // the op exits: done
   assert.deepEqual([sent.at(-1)[0], sent.at(-1)[1].id], ['access-answer', 'op:711']);
