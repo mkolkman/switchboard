@@ -12,11 +12,13 @@ const SIDEBAR_GROUP_MODES = [
 const DEFAULT_GROUP_MODE = 'folder';
 const OTHER_CUSTOMER = 'Other';
 
-// Shown in this order, which is also the order they need you in.
-// Working holds what needs you, what is unread and what is busy; the colour
-// of a session's name tells them apart.
+// Shown in this order, which is also the order they need you in. A session
+// that asked for you beats one that is busy, which beats one that finished a
+// turn you have not read, as on the Projects tab (projects-view.js).
 const STATUS_GROUPS = [
-  { id: 'working', label: 'Working', description: 'Needs you (orange), finished a turn you have not read (blue), or busy (shimmering)' },
+  { id: 'attention', label: 'Needs you', description: 'Waiting for your permission or an answer' },
+  { id: 'working', label: 'Working', description: 'Busy with a turn' },
+  { id: 'unread', label: 'Finished, not read yet', description: 'Finished a turn you have not looked at' },
   { id: 'idle', label: 'Idle', description: 'Running, waiting for your next prompt' },
   { id: 'recent', label: 'Recent', description: 'Not running, active within the session max age' },
   { id: 'stale', label: 'Stale', description: 'Not running, older than the session max age' },
@@ -28,7 +30,9 @@ function isGroupMode(id) {
 
 /** Which status group a session is in. Signals are booleans; times are ms. */
 function sessionStatus({ attention, unread, busy, running, modifiedMs, nowMs, maxAgeDays }) {
-  if (attention || unread || (running && busy)) return 'working';
+  if (attention) return 'attention';
+  if (running && busy) return 'working';
+  if (unread) return 'unread';
   if (running) return 'idle';
   const age = nowMs - (Number.isFinite(modifiedMs) ? modifiedMs : 0);
   return age > maxAgeDays * 86400000 ? 'stale' : 'recent';
