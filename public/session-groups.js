@@ -12,13 +12,13 @@ const SIDEBAR_GROUP_MODES = [
 const DEFAULT_GROUP_MODE = 'folder';
 const OTHER_CUSTOMER = 'Other';
 
-// Shown in this order, which is also the order they need you in. A session
-// that asked for you beats one that is busy, which beats one that finished a
-// turn you have not read, as on the Projects tab (projects-view.js).
+// Shown in this order, which is also the order they need you in. Needs you
+// holds what asked for you (orange) and what finished a turn you have not read
+// (blue), such as a turn ending with a question in plain text. A session that
+// asked for you beats one that is busy, which beats one you have not read.
 const STATUS_GROUPS = [
-  { id: 'attention', label: 'Needs you', description: 'Waiting for your permission or an answer' },
+  { id: 'attention', label: 'Needs you', description: 'Asked for your permission or an answer (orange), or finished a turn you have not read (blue)' },
   { id: 'working', label: 'Working', description: 'Busy with a turn' },
-  { id: 'unread', label: 'Finished, not read yet', description: 'Finished a turn you have not looked at' },
   { id: 'idle', label: 'Idle', description: 'Running, waiting for your next prompt' },
   { id: 'recent', label: 'Recent', description: 'Not running, active within the session max age' },
   { id: 'stale', label: 'Stale', description: 'Not running, older than the session max age' },
@@ -32,27 +32,30 @@ function isGroupMode(id) {
 function sessionStatus({ attention, unread, busy, running, modifiedMs, nowMs, maxAgeDays }) {
   if (attention) return 'attention';
   if (running && busy) return 'working';
-  if (unread) return 'unread';
+  if (unread) return 'attention';
   if (running) return 'idle';
   const age = nowMs - (Number.isFinite(modifiedMs) ? modifiedMs : 0);
   return age > maxAgeDays * 86400000 ? 'stale' : 'recent';
 }
 
 /**
- * What the Sessions tab shows about the live sessions: how many run (active),
- * how many of those are busy with a turn (working), and how many asked for
- * you (input). A session waiting for you counts as input, not as working.
- * `known` limits input to sessions that still exist: the saved notices can
- * hold ids of sessions that are gone.
+ * What the Sessions tab shows: how many sessions run (active), how many of
+ * those are busy with a turn (working), and how many need you (input): asked
+ * for you, or finished a turn you have not read, as the Needs you group
+ * (sessionStatus). Asking beats working, working beats unread. `known` limits
+ * input to sessions that still exist: the saved notices can hold ids of
+ * sessions that are gone.
  */
-function sessionTabSummary({ running, busy, attention, known }) {
+function sessionTabSummary({ running, busy, attention, unread = new Set(), known }) {
   const live = [...new Set(running)];
-  const input = [...attention].filter(id => !known || known.has(id));
-  const waiting = new Set(input);
+  const liveSet = new Set(live);
+  const isBusy = id => liveSet.has(id) && busy.get(id) === true;
+  const asked = new Set([...attention].filter(id => !known || known.has(id)));
+  const finished = [...unread].filter(id => (!known || known.has(id)) && !asked.has(id) && !isBusy(id));
   return {
     active: live.length,
-    working: live.filter(id => busy.get(id) === true && !waiting.has(id)).length,
-    input: input.length,
+    working: live.filter(id => isBusy(id) && !asked.has(id)).length,
+    input: asked.size + finished.length,
   };
 }
 
@@ -60,7 +63,7 @@ function sessionTabSummary({ running, busy, attention, known }) {
 function sessionTabSummaryText({ active, working, input }) {
   const parts = [];
   if (active) parts.push(`${active} active`, `${working} working`);
-  if (input) parts.push(`${input} waiting for you`);
+  if (input) parts.push(`${input} need${input === 1 ? 's' : ''} you`);
   return parts.length ? parts.join(', ') : 'No active sessions';
 }
 

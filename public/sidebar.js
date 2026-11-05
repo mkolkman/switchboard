@@ -76,7 +76,8 @@ function statusOfSession(session) {
 }
 
 // On the Sessions tab (or the ••• button while it sits in that menu): how many
-// sessions run and work, and an orange dot when one waits for you. The tab's
+// sessions run and work, and an orange dot when one needs you (asked, or
+// finished a turn you have not read). The tab's
 // tooltip spells it out.
 let sessionsTabBadgeReady = false; // app.js sets it once sessionMap exists
 function paintSessionsTabBadge() {
@@ -84,7 +85,7 @@ function paintSessionsTabBadge() {
   const tab = document.querySelector('.sidebar-tab[data-tab="sessions"]');
   if (!tab) return;
   const running = [...activePtyIds, ...[...pendingSessions.keys()].filter(isSessionRunning)];
-  const summary = sessionTabSummary({ running, busy: sessionBusyState, attention: attentionSessions, known: sessionMap });
+  const summary = sessionTabSummary({ running, busy: sessionBusyState, attention: attentionSessions, unread: responseReadySessions, known: sessionMap });
   const base = tab.dataset.baseTitle || (tab.dataset.baseTitle = tab.title);
   tab.title = `${base}\n${sessionTabSummaryText(summary)}`;
   document.querySelectorAll('.sessions-tab-count, .sessions-tab-input').forEach(el => el.remove());

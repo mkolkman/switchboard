@@ -9,14 +9,14 @@ const {
 const NOW = Date.parse('2026-10-12T12:00:00.000Z');
 const DAY = 86400000;
 
-test('sessionStatus: needs you before working before unread', () => {
+test('sessionStatus: needs you (asked or unread), then working', () => {
   const base = { nowMs: NOW, modifiedMs: NOW, maxAgeDays: 3 };
   assert.equal(sessionStatus({ ...base, attention: true, unread: true, running: true, busy: true }), 'attention');
   assert.equal(sessionStatus({ ...base, attention: true }), 'attention');
   assert.equal(sessionStatus({ ...base, unread: true, running: true, busy: true }), 'working');
   assert.equal(sessionStatus({ ...base, running: true, busy: true }), 'working');
-  assert.equal(sessionStatus({ ...base, unread: true, running: true }), 'unread', 'a finished turn asking a question in text is not working');
-  assert.equal(sessionStatus({ ...base, unread: true }), 'unread');
+  assert.equal(sessionStatus({ ...base, unread: true, running: true }), 'attention', 'a finished turn asking a question in text needs you');
+  assert.equal(sessionStatus({ ...base, unread: true }), 'attention');
   assert.equal(sessionStatus({ ...base, running: true }), 'idle');
   assert.equal(sessionStatus({ ...base, busy: true }), 'recent', 'busy without a process is leftover state');
 });
@@ -91,8 +91,21 @@ test('sessionTabSummary counts running, working and waiting sessions', () => {
   assert.deepEqual(summary, { active: 3, working: 1, input: 1 });
 });
 
+test('sessionTabSummary counts unread sessions as needing you, unless busy again', () => {
+  const summary = sessionTabSummary({
+    running: ['a', 'b'],
+    busy: new Map([['a', true]]),
+    attention: new Set(['c']),
+    // a started a new turn; b and the stopped d finished one you did not read; c is counted once.
+    unread: new Set(['a', 'b', 'c', 'd', 'gone']),
+    known: new Set(['a', 'b', 'c', 'd']),
+  });
+  assert.deepEqual(summary, { active: 2, working: 1, input: 3 });
+});
+
 test('sessionTabSummaryText spells the counts out', () => {
-  assert.equal(sessionTabSummaryText({ active: 3, working: 1, input: 1 }), '3 active, 1 working, 1 waiting for you');
+  assert.equal(sessionTabSummaryText({ active: 3, working: 1, input: 1 }), '3 active, 1 working, 1 needs you');
   assert.equal(sessionTabSummaryText({ active: 2, working: 0, input: 0 }), '2 active, 0 working');
+  assert.equal(sessionTabSummaryText({ active: 0, working: 0, input: 2 }), '2 need you');
   assert.equal(sessionTabSummaryText({ active: 0, working: 0, input: 0 }), 'No active sessions');
 });

@@ -1266,7 +1266,6 @@ body { display: flex; flex-direction: column; }
 .session-section-fold.shut { transform: rotate(-90deg); }
 .session-section-label--attention { color: #f0a050; }
 .session-section-label--working { color: #8088ff; }
-.session-section-label--unread { color: #4fc3f7; }
 .session-section-label--idle { color: #4ec98f; }
 .session-section-count { font-weight: 600; letter-spacing: 0; color: #55556a; }
 .status-section + .status-section { margin-top: 4px; }
