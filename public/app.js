@@ -630,8 +630,10 @@ function updateMoreButton() {
   sidebarMoreBtn.innerHTML = tab ? tab.innerHTML : moreIdleIcon;
   sidebarMoreBtn.title = tab ? tab.title : 'More';
   sidebarMoreBtn.classList.toggle('active', !!tab);
-  // Its icon was just redrawn: put the Grafana alert badge back (grafana-view.js).
+  // Its icon was just redrawn: put the Grafana alert and Sessions badges back.
   if (typeof paintGrafanaBadge === 'function') paintGrafanaBadge();
+  // Not while this file loads: the session state further down does not exist yet.
+  if (sessionsTabBadgeReady && typeof paintSessionsTabBadge === 'function') paintSessionsTabBadge();
 }
 
 sidebarMoreBtn.addEventListener('click', (e) => {
@@ -939,6 +941,7 @@ setInterval(() => {
 
 // Shared session map so all caches reference the same objects
 const sessionMap = new Map();
+sessionsTabBadgeReady = true;
 
 function dedup(projects) {
   for (const p of projects) {

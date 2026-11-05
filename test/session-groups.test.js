@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 
 const {
   OTHER_CUSTOMER, sessionStatus, parseCustomerMapping, formatCustomerMapping, customerFor,
-  folderBaseName, sortGroupsByActivity, isGroupMode,
+  folderBaseName, sortGroupsByActivity, isGroupMode, sessionTabSummary, sessionTabSummaryText,
 } = require('../public/session-groups');
 
 const NOW = Date.parse('2026-10-12T12:00:00.000Z');
@@ -76,4 +76,21 @@ test('sortGroupsByActivity puts the latest activity first and empty groups last 
 test('isGroupMode accepts only the known modes', () => {
   assert.equal(isGroupMode('customer'), true);
   assert.equal(isGroupMode('bogus'), false);
+});
+
+test('sessionTabSummary counts running, working and waiting sessions', () => {
+  const summary = sessionTabSummary({
+    running: ['a', 'b', 'c', 'a'],
+    busy: new Map([['a', true], ['b', true], ['c', false], ['gone', true]]),
+    // b waits for you: input, not working. old is no longer known.
+    attention: new Set(['b', 'old']),
+    known: new Map([['a', {}], ['b', {}], ['c', {}]]),
+  });
+  assert.deepEqual(summary, { active: 3, working: 1, input: 1 });
+});
+
+test('sessionTabSummaryText spells the counts out', () => {
+  assert.equal(sessionTabSummaryText({ active: 3, working: 1, input: 1 }), '3 active, 1 working, 1 waiting for you');
+  assert.equal(sessionTabSummaryText({ active: 2, working: 0, input: 0 }), '2 active, 0 working');
+  assert.equal(sessionTabSummaryText({ active: 0, working: 0, input: 0 }), 'No active sessions');
 });

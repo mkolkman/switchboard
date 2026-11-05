@@ -75,12 +75,35 @@ function statusOfSession(session) {
   });
 }
 
+// On the Sessions tab (or the ••• button while it sits in that menu): how many
+// sessions run and work, and an orange dot when one waits for you. The tab's
+// tooltip spells it out.
+let sessionsTabBadgeReady = false; // app.js sets it once sessionMap exists
+function paintSessionsTabBadge() {
+  if (!sessionsTabBadgeReady) return;
+  const tab = document.querySelector('.sidebar-tab[data-tab="sessions"]');
+  if (!tab) return;
+  const running = [...activePtyIds, ...[...pendingSessions.keys()].filter(isSessionRunning)];
+  const summary = sessionTabSummary({ running, busy: sessionBusyState, attention: attentionSessions, known: sessionMap });
+  const base = tab.dataset.baseTitle || (tab.dataset.baseTitle = tab.title);
+  tab.title = `${base}\n${sessionTabSummaryText(summary)}`;
+  document.querySelectorAll('.sessions-tab-count, .sessions-tab-input').forEach(el => el.remove());
+  const more = document.getElementById('sidebar-more-btn');
+  const host = tab.style.display === 'none' && more ? more : tab;
+  if (summary.active) {
+    host.insertAdjacentHTML('beforeend', `<span class="sessions-tab-count${summary.working ? ' sessions-tab-count--working' : ''}">${
+      summary.working ? `<b>${summary.working}</b>/${summary.active}` : summary.active}</span>`);
+  }
+  if (summary.input) host.insertAdjacentHTML('beforeend', '<span class="sessions-tab-input"></span>');
+}
+
 // Status grouping moves rows when a session's state changes, which the
 // in-place class updates alone cannot do. Coalesced so a burst of busy/idle
 // signals costs one render.
 let statusRegroupTimer = null;
 let renderedStatuses = new Map(); // sessionId → status it was rendered under
 function onSessionStatusChanged() {
+  paintSessionsTabBadge();
   if (sidebarGroupMode !== 'status' || statusRegroupTimer) return;
   statusRegroupTimer = setTimeout(() => {
     statusRegroupTimer = null;

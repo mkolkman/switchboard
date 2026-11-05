@@ -34,6 +34,32 @@ function sessionStatus({ attention, unread, busy, running, modifiedMs, nowMs, ma
   return age > maxAgeDays * 86400000 ? 'stale' : 'recent';
 }
 
+/**
+ * What the Sessions tab shows about the live sessions: how many run (active),
+ * how many of those are busy with a turn (working), and how many asked for
+ * you (input). A session waiting for you counts as input, not as working.
+ * `known` limits input to sessions that still exist: the saved notices can
+ * hold ids of sessions that are gone.
+ */
+function sessionTabSummary({ running, busy, attention, known }) {
+  const live = [...new Set(running)];
+  const input = [...attention].filter(id => !known || known.has(id));
+  const waiting = new Set(input);
+  return {
+    active: live.length,
+    working: live.filter(id => busy.get(id) === true && !waiting.has(id)).length,
+    input: input.length,
+  };
+}
+
+/** "3 active, 1 working, 1 waiting for you", or "No active sessions". */
+function sessionTabSummaryText({ active, working, input }) {
+  const parts = [];
+  if (active) parts.push(`${active} active`, `${working} working`);
+  if (input) parts.push(`${input} waiting for you`);
+  return parts.length ? parts.join(', ') : 'No active sessions';
+}
+
 // `*` is any run of characters, `?` one; everything else is literal.
 function globToRegExp(pattern) {
   const escaped = String(pattern).trim()
@@ -107,6 +133,6 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     SIDEBAR_GROUP_MODES, DEFAULT_GROUP_MODE, OTHER_CUSTOMER, STATUS_GROUPS,
     isGroupMode, sessionStatus, globToRegExp, parseCustomerMapping, formatCustomerMapping,
-    customerFor, folderBaseName, sortGroupsByActivity,
+    customerFor, folderBaseName, sortGroupsByActivity, sessionTabSummary, sessionTabSummaryText,
   };
 }
