@@ -1,17 +1,30 @@
 // --- Session Grid Overview ---
-// No reparenting — terminals stay in #terminals. We wrap each terminal container
-// with an in-place card overlay (header/footer) and switch #terminals to grid layout.
+// No reparenting out of #terminals: each terminal container is wrapped in an
+// in-place card (header/footer), the cards sit in group sections inside
+// #terminals, and #terminals switches to the grid layout.
 //
 // Depends on globals from app.js: openSessions, activeSessionId, sessionMap, activePtyIds,
 // sortedOrder, sidebarContent, terminalsEl, gridViewActive, gridViewer, gridViewerCount,
 // placeholder, terminalHeader, planViewer, statsViewer, memoryViewer, settingsViewer,
-// jsonlViewer, terminalArea, cachedProjects, isMac
-// Depends on: cleanDisplayName, formatDate (utils.js), fitAndScroll, showSession (terminal-manager.js)
+// jsonlViewer, terminalArea, cachedProjects, isMac, customerMapping, repoInfoByPath
+// Depends on: cleanDisplayName, formatDate (utils.js), fitAndScroll, showSession (terminal-manager.js),
+// statusOfSession, isChatFolder, repoNameFor (sidebar.js), grid-layout.js, session-groups.js
 
 let gridCards = new Map(); // sessionId → card wrapper element
 let gridFocusedSessionId = null;
 
-function wrapInGridCard(sessionId) {
+// The grid's own "Group by" and layout, kept apart from the sidebar's.
+const GRID_GROUP_MODE_KEY = 'gridGroupMode';
+const GRID_LAYOUT_KEY = 'gridLayout';
+let gridGroupMode = (() => {
+  try { const v = localStorage.getItem(GRID_GROUP_MODE_KEY); return isGridGroupMode(v) ? v : DEFAULT_GRID_GROUP_MODE; } catch { return DEFAULT_GRID_GROUP_MODE; }
+})();
+let gridLayoutMode = (() => {
+  try { const v = localStorage.getItem(GRID_LAYOUT_KEY); return isGridLayout(v) ? v : DEFAULT_GRID_LAYOUT; } catch { return DEFAULT_GRID_LAYOUT; }
+})();
+let gridRenderedGroups = new Map(); // sessionId → group key it is shown under
+
+function wrapInGridCard(sessionId, { render = true } = {}) {
   const entry = openSessions.get(sessionId);
   const session = sessionMap.get(sessionId) || (entry && entry.session);
   if (!session || !entry) return;
@@ -64,47 +77,7 @@ function wrapInGridCard(sessionId) {
   entry.element.classList.add('visible', 'grid-mode');
   card.appendChild(entry.element);
   card.appendChild(footer);
-
-  // Insert card into the correct project group in the grid
-  if (gridViewActive) {
-    const pp = session.projectPath || '';
-    // Find or create the project heading for this session
-    let targetHeading = null;
-    for (const h of terminalsEl.querySelectorAll('.grid-project-heading')) {
-      if (h.dataset.projectPath === pp) { targetHeading = h; break; }
-    }
-    if (!targetHeading) {
-      targetHeading = document.createElement('div');
-      targetHeading.className = 'grid-project-heading';
-      targetHeading.dataset.projectPath = pp;
-      targetHeading.textContent = pp ? shortProjectPath(pp) : 'Other';
-      // Insert heading in sortedOrder position
-      const orderIndex = new Map(sortedOrder.map((e, i) => [e.projectPath, i]));
-      const myIdx = orderIndex.get(pp);
-      let inserted = false;
-      if (myIdx !== undefined) {
-        for (const h of terminalsEl.querySelectorAll('.grid-project-heading')) {
-          const hIdx = orderIndex.get(h.dataset.projectPath);
-          if (hIdx !== undefined && hIdx > myIdx) {
-            terminalsEl.insertBefore(targetHeading, h);
-            inserted = true;
-            break;
-          }
-        }
-      }
-      if (!inserted) terminalsEl.appendChild(targetHeading);
-    }
-    // Insert card after the heading and any existing cards in this group
-    // (find next heading or end of container)
-    let insertBefore = targetHeading.nextSibling;
-    while (insertBefore && !insertBefore.classList.contains('grid-project-heading')) {
-      insertBefore = insertBefore.nextSibling;
-    }
-    terminalsEl.insertBefore(card, insertBefore);
-  } else {
-    // Not in grid view — just place where the terminal container was
-    terminalsEl.appendChild(card);
-  }
+  terminalsEl.appendChild(card);
 
   // Click header or footer to focus
   header.addEventListener('mousedown', (e) => {
@@ -132,6 +105,7 @@ function wrapInGridCard(sessionId) {
   gridCards.set(sessionId, card);
   // Set initial status from the single source of truth
   updateRunningIndicators();
+  if (gridViewActive && render) renderGridGroups();
 }
 
 function unwrapGridCards() {
@@ -139,14 +113,213 @@ function unwrapGridCards() {
     const entry = openSessions.get(sid);
     if (entry) {
       entry.element.classList.remove('grid-mode', 'visible');
-      // Move terminal container back out of the card, before the card
-      card.parentNode.insertBefore(entry.element, card);
+      // Move the terminal container back to the top of #terminals
+      terminalsEl.appendChild(entry.element);
     }
     card.remove();
   }
   gridCards.clear();
-  // Remove project headings inserted by showGridView
-  terminalsEl.querySelectorAll('.grid-project-heading').forEach(el => el.remove());
+  gridRenderedGroups.clear();
+  terminalsEl.querySelectorAll('.grid-group').forEach(el => el.remove());
+}
+
+// Which group a session is shown under in the grid, as { key, label }.
+function gridGroupOf(sessionId) {
+  const entry = openSessions.get(sessionId);
+  const session = sessionMap.get(sessionId) || (entry && entry.session) || { sessionId };
+  const p = session.projectPath || '';
+  switch (gridGroupMode) {
+    case 'none':
+      return { key: 'all', label: '' };
+    case 'status': {
+      const status = statusOfSession(session);
+      return { key: status, label: STATUS_GROUPS.find(s => s.id === status)?.label || status };
+    }
+    case 'repo': {
+      if (isChatFolder(p)) return { key: 'chats', label: 'Chats' };
+      const info = repoInfoByPath.get(p);
+      return info
+        ? { key: `r:${info.owner}/${info.name}`.toLowerCase(), label: info.name }
+        : { key: 'd:' + p, label: p ? folderBaseName(p) : 'Other' };
+    }
+    case 'customer': {
+      if (isChatFolder(p)) return { key: 'chats', label: 'Chats' };
+      const name = customerFor([repoNameFor(p), folderBaseName(p)], customerMapping);
+      return { key: 'c:' + name.toLowerCase(), label: name };
+    }
+    default:
+      return { key: 'f:' + p, label: p ? shortProjectPath(p) : 'Other' };
+  }
+}
+
+// The cards in sidebar order; cards the sidebar does not show go last.
+function gridSessionOrder() {
+  const ids = [];
+  for (const item of sidebarContent.querySelectorAll('.session-item[data-session-id]')) {
+    const sid = item.dataset.sessionId;
+    if (gridCards.has(sid) && !ids.includes(sid)) ids.push(sid);
+  }
+  for (const sid of gridCards.keys()) if (!ids.includes(sid)) ids.push(sid);
+  return ids;
+}
+
+// Put every card in its group section, in order. Moving a card's DOM blurs a
+// terminal inside it, so focus goes back to where it was.
+function renderGridGroups() {
+  if (!gridViewActive) return;
+  const focusedCard = document.activeElement && document.activeElement.closest?.('.grid-card');
+  const fixedOrder = gridGroupMode === 'status' ? STATUS_GROUPS.map(s => s.id) : null;
+  const groups = bucketGridSessions(gridSessionOrder(), gridGroupOf, fixedOrder);
+
+  const old = [...terminalsEl.querySelectorAll('.grid-group')];
+  gridRenderedGroups = new Map();
+  for (const group of groups) {
+    const section = document.createElement('section');
+    section.className = 'grid-group';
+    section.dataset.groupKey = group.key;
+    if (gridGroupMode !== 'none') {
+      const heading = document.createElement('div');
+      heading.className = 'grid-project-heading';
+      heading.textContent = group.label;
+      const count = document.createElement('span');
+      count.className = 'grid-group-count';
+      count.textContent = String(group.ids.length);
+      heading.appendChild(count);
+      section.appendChild(heading);
+    }
+    const body = document.createElement('div');
+    body.className = 'grid-group-body';
+    for (const sid of group.ids) {
+      body.appendChild(gridCards.get(sid));
+      gridRenderedGroups.set(sid, group.key);
+    }
+    section.appendChild(body);
+    terminalsEl.appendChild(section);
+  }
+  old.forEach(el => el.remove());
+  layoutGridGroups();
+
+  if (focusedCard) {
+    const entry = openSessions.get(focusedCard.dataset.sessionId);
+    if (entry) entry.terminal.focus();
+  }
+}
+
+// Size each group so its cards fill the visible grid: a lone session takes
+// all of it, two split it, and past the minimum card size the grid scrolls.
+function layoutGridGroups() {
+  // Hidden (another view in front): measuring now would size every card at
+  // the minimum. The resize observer calls back once the grid shows again.
+  if (!gridViewActive || !terminalsEl.clientWidth) return;
+  const style = getComputedStyle(terminalsEl);
+  const height = terminalsEl.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+  const gap = parseFloat(style.rowGap) || 14;
+  for (const section of terminalsEl.querySelectorAll('.grid-group')) {
+    const body = section.querySelector('.grid-group-body');
+    const heading = section.querySelector('.grid-project-heading');
+    const count = body.children.length;
+    const available = height - (heading ? heading.offsetHeight + gap : 0);
+    const { cols, cardWidth, cardHeight } = gridGroupSize({ count, width: body.clientWidth, height: available, layout: gridLayoutMode, gap });
+    body.style.gridTemplateColumns = cardWidth ? `repeat(${cols}, ${cardWidth}px)` : `repeat(${cols}, minmax(0, 1fr))`;
+    body.style.gridAutoRows = `${cardHeight}px`;
+    body.classList.toggle('grid-group-body--scroll-x', !!cardWidth);
+  }
+  for (const sid of gridCards.keys()) {
+    const entry = openSessions.get(sid);
+    if (entry) fitAndScroll(entry);
+  }
+}
+
+// Status grouping moves cards when a session's state changes. Coalesced, and
+// only a session that changed group re-renders.
+let gridRegroupTimer = null;
+function onGridStatusChanged() {
+  if (!gridViewActive || gridGroupMode !== 'status' || gridRegroupTimer) return;
+  gridRegroupTimer = setTimeout(() => {
+    gridRegroupTimer = null;
+    for (const [sid, key] of gridRenderedGroups) {
+      if (gridCards.has(sid) && gridGroupOf(sid).key !== key) { renderGridGroups(); return; }
+    }
+  }, 300);
+}
+
+function setGridGroupMode(mode) {
+  if (!isGridGroupMode(mode) || mode === gridGroupMode) return;
+  gridGroupMode = mode;
+  try { localStorage.setItem(GRID_GROUP_MODE_KEY, mode); } catch {}
+  updateGridControls();
+  renderGridGroups();
+}
+
+function setGridLayout(layout) {
+  if (!isGridLayout(layout) || layout === gridLayoutMode) return;
+  gridLayoutMode = layout;
+  try { localStorage.setItem(GRID_LAYOUT_KEY, layout); } catch {}
+  updateGridControls();
+  layoutGridGroups();
+}
+
+const GRID_LAYOUT_ICONS = {
+  auto: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>',
+  columns: '<rect x="3" y="3" width="18" height="18" rx="1"/><path d="M12 3v18"/>',
+  rows: '<rect x="3" y="3" width="18" height="18" rx="1"/><path d="M3 12h18"/>',
+};
+
+// The "Group by" and layout controls in the grid header, built once.
+function initGridControls() {
+  const header = document.getElementById('grid-viewer-header');
+  if (!header || document.getElementById('grid-controls')) return;
+  const controls = document.createElement('div');
+  controls.id = 'grid-controls';
+
+  const groupBtn = document.createElement('button');
+  groupBtn.id = 'grid-group-btn';
+  groupBtn.type = 'button';
+  groupBtn.setAttribute('aria-haspopup', 'menu');
+  groupBtn.addEventListener('click', () => {
+    const rect = groupBtn.getBoundingClientRect();
+    showContextMenu([
+      { head: 'Group sessions by' },
+      ...GRID_GROUP_MODES.map(m => ({
+        label: m.label,
+        icon: m.id === gridGroupMode ? PICONS.check(14) : '',
+        onClick: () => setGridGroupMode(m.id),
+      })),
+    ], { x: rect.left, y: rect.bottom + 4 });
+  });
+  controls.appendChild(groupBtn);
+
+  const layouts = document.createElement('div');
+  layouts.className = 'grid-layout-toggle';
+  layouts.setAttribute('role', 'group');
+  layouts.setAttribute('aria-label', 'Layout');
+  for (const l of GRID_LAYOUTS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.layout = l.id;
+    btn.title = `${l.label}: ${l.title.toLowerCase()}`;
+    btn.setAttribute('aria-label', l.label);
+    btn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${GRID_LAYOUT_ICONS[l.id]}</svg>`;
+    btn.addEventListener('click', () => setGridLayout(l.id));
+    layouts.appendChild(btn);
+  }
+  controls.appendChild(layouts);
+  header.insertBefore(controls, gridViewerCount);
+  updateGridControls();
+}
+
+function updateGridControls() {
+  const groupBtn = document.getElementById('grid-group-btn');
+  if (groupBtn) {
+    const label = GRID_GROUP_MODES.find(m => m.id === gridGroupMode)?.label || 'Folder';
+    groupBtn.textContent = `Group: ${label}`;
+    groupBtn.title = `Group sessions by: ${label}. Click to change`;
+  }
+  document.querySelectorAll('.grid-layout-toggle button').forEach(btn => {
+    const on = btn.dataset.layout === gridLayoutMode;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
 }
 
 function focusGridCard(sessionId) {
@@ -162,7 +335,7 @@ function focusGridCard(sessionId) {
   const card = gridCards.get(sessionId);
   if (card) {
     card.classList.add('focused');
-    card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    card.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
   }
   const entry = openSessions.get(sessionId);
   if (entry) entry.terminal.focus();
@@ -186,50 +359,14 @@ function showGridView() {
   // Switch #terminals to grid layout
   terminalsEl.classList.add('grid-layout');
 
-  // Collect open (non-closed) session IDs
-  const openSet = new Set();
-  for (const [sid, entry] of openSessions) {
-    if (!entry.closed) openSet.add(sid);
-  }
-
-  // Use cachedProjects sorted by sortedOrder — same grouping & order as sidebar
-  let projects = [...cachedProjects];
-  if (sortedOrder.length > 0) {
-    const orderIndex = new Map(sortedOrder.map((e, i) => [e.projectPath, i]));
-    projects.sort((a, b) => {
-      const aPos = orderIndex.get(a.projectPath);
-      const bPos = orderIndex.get(b.projectPath);
-      if (aPos !== undefined && bPos !== undefined) return aPos - bPos;
-      if (aPos === undefined && bPos !== undefined) return -1;
-      if (aPos !== undefined && bPos === undefined) return 1;
-      return 0;
-    });
-  }
-
-  // Hide all terminals first, then wrap cards in sidebar order (grouped by project)
+  // Hide all terminals first, then wrap a card for every open session
   document.querySelectorAll('.terminal-container').forEach(el => el.classList.remove('visible'));
-  const sessionIds = [];
-  // Walk sidebar items to get sessions in display order, grouped by project
-  const sidebarItems = sidebarContent.querySelectorAll('.session-item[data-session-id]');
-  let currentProjectPath = null;
-  for (const item of sidebarItems) {
-    const sid = item.dataset.sessionId;
-    if (!openSet.has(sid)) continue;
-    // Determine project path for this session
-    const session = sessionMap.get(sid);
-    const projectPath = session ? session.projectPath : null;
-    // Add project heading when project changes
-    if (projectPath && projectPath !== currentProjectPath) {
-      currentProjectPath = projectPath;
-      const heading = document.createElement('div');
-      heading.className = 'grid-project-heading';
-      heading.dataset.projectPath = projectPath;
-      heading.textContent = shortProjectPath(projectPath);
-      terminalsEl.appendChild(heading);
-    }
-    wrapInGridCard(sid);
-    sessionIds.push(sid);
+  for (const [sid, entry] of openSessions) {
+    if (!entry.closed && !gridCards.has(sid)) wrapInGridCard(sid, { render: false });
   }
+  initGridControls();
+  renderGridGroups();
+  const sessionIds = gridSessionOrder();
 
   // Show grid header bar with session count
   gridViewer.style.display = 'block';
@@ -238,11 +375,6 @@ function showGridView() {
   const btn = document.getElementById('grid-toggle-btn');
   if (btn) btn.classList.add('active');
 
-  // Fit all terminals after layout resolves
-  for (const sid of sessionIds) {
-    const entry = openSessions.get(sid);
-    if (entry) fitAndScroll(entry);
-  }
   // Focus active or first (deferred so fitAndScroll's rAF runs first)
   requestAnimationFrame(() => {
     const toFocus = activeSessionId && sessionIds.includes(activeSessionId) ? activeSessionId : sessionIds[0];
@@ -250,21 +382,23 @@ function showGridView() {
   });
 }
 
-function updateGridColumns() {
-  if (!gridViewActive) return;
-  const width = terminalsEl.clientWidth;
-  const minCardWidth = 560;
-  const gap = 14;
-  const fitCols = Math.max(1, Math.floor((width + gap) / (minCardWidth + gap)));
-  const cardCount = terminalsEl.querySelectorAll('.grid-card').length;
-  const cols = Math.max(1, Math.min(fitCols, cardCount || 1));
-  terminalsEl.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+// A card that goes away leaves its group short, or empty.
+function removeGridCard(sessionId) {
+  const card = gridCards.get(sessionId);
+  if (!card) return;
+  card.remove();
+  gridCards.delete(sessionId);
+  gridRenderedGroups.delete(sessionId);
+  if (gridViewActive) renderGridGroups();
 }
 
 // initGridObservers is called from app.js after DOM refs are ready
 function initGridObservers() {
-  new ResizeObserver(updateGridColumns).observe(terminalsEl);
-  new MutationObserver(updateGridColumns).observe(terminalsEl, { childList: true });
+  let frame = 0;
+  new ResizeObserver(() => {
+    if (frame) return;
+    frame = requestAnimationFrame(() => { frame = 0; layoutGridGroups(); });
+  }).observe(terminalsEl);
 }
 
 function hideGridView() {
@@ -272,7 +406,6 @@ function hideGridView() {
   localStorage.setItem('gridViewActive', '0');
   unwrapGridCards();
   terminalsEl.classList.remove('grid-layout');
-  terminalsEl.style.gridTemplateColumns = '';
   gridViewer.style.display = 'none';
   const btn = document.getElementById('grid-toggle-btn');
   if (btn) btn.classList.remove('active');
@@ -298,6 +431,8 @@ function toggleGridView() {
 
 // Returns ordered list of open (non-closed) session IDs matching sidebar order.
 function getOrderedOpenSessionIds() {
+  // In the grid, the order the cards are in on screen.
+  if (gridViewActive) return [...terminalsEl.querySelectorAll('.grid-card')].map(c => c.dataset.sessionId);
   const items = sidebarContent.querySelectorAll('.session-item[data-session-id]');
   const ids = [];
   for (const item of items) {

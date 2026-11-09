@@ -5,7 +5,7 @@
 // gridViewActive, gridCards, gridViewerCount, placeholder, terminalHeader,
 // sessionMap, activePtyIds (app.js)
 // Depends on: toggleGridView, isSessionNavKey, handleSessionNavKey, focusGridCard,
-// wrapInGridCard, showGridView (grid-view.js)
+// wrapInGridCard, showGridView, removeGridCard (grid-view.js)
 // Depends on: shellEscape (utils.js)
 // Depends on: openGithubViewPullRequest (github-view.js), showSession (app.js)
 
@@ -727,8 +727,7 @@ function destroySession(sessionId, { forgetPersisted = true, preserveHistory = f
   entry.element.remove();
   openSessions.delete(sessionId);
   if (typeof forgetProjectSessionState === 'function') forgetProjectSessionState(sessionId);
-  const card = gridCards.get(sessionId);
-  if (card) { card.remove(); gridCards.delete(sessionId); }
+  removeGridCard(sessionId);
 }
 
 if (typeof window !== 'undefined') {

@@ -50,6 +50,7 @@ body { display: flex; flex-direction: column; }
 #terminal-header input,
 #terminal-header #terminal-header-info > span,
 #grid-viewer-header span,
+#grid-viewer-header button,
 #stats-viewer-header span,
 #settings-viewer-header span,
 #jsonl-viewer-header span,
@@ -1764,6 +1765,42 @@ body { display: flex; flex-direction: column; }
   color: #7a7a90;
 }
 
+#grid-viewer-title { margin-right: auto; }
+#grid-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 14px;
+}
+#grid-group-btn {
+  background: none;
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 5px;
+  color: #9a9ab0;
+  font-size: 11px;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+#grid-group-btn:hover { color: #d0d0e0; border-color: rgba(255,255,255,0.16); }
+.grid-layout-toggle {
+  display: flex;
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 5px;
+  overflow: hidden;
+}
+.grid-layout-toggle button {
+  display: flex;
+  align-items: center;
+  background: none;
+  border: none;
+  color: #7a7a90;
+  padding: 3px 7px;
+  cursor: pointer;
+}
+.grid-layout-toggle button + button { border-left: 1px solid rgba(255,255,255,0.08); }
+.grid-layout-toggle button:hover { color: #d0d0e0; }
+.grid-layout-toggle button.active { color: #d0d0e0; background: rgba(128,136,255,0.18); }
+
 .grid-card-header {
   display: flex;
   align-items: center;
@@ -1840,24 +1877,45 @@ body { display: flex; flex-direction: column; }
   background: rgba(224,80,112,0.1);
 }
 
-/* #terminals switches to CSS grid in grid mode */
+/* #terminals stacks group sections in grid mode; each section's body is a CSS grid */
 #terminals.grid-layout {
-  display: grid;
-  /* grid-template-columns set dynamically by ResizeObserver in app.js */
+  display: flex;
+  flex-direction: column;
   gap: 14px;
-  padding: 14px 20px 14px 14px;
-  overflow-y: scroll;
-  align-content: start;
+  /* #terminals reaches 20px past the window (margin-right: -20px) */
+  padding: 14px 34px 14px 14px;
+  overflow-y: auto;
 }
 
-#terminals.grid-layout::-webkit-scrollbar { width: 8px; }
+#terminals.grid-layout::-webkit-scrollbar { width: 8px; height: 8px; }
 #terminals.grid-layout::-webkit-scrollbar-track { background: rgba(255,255,255,0.03); }
 #terminals.grid-layout::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 4px; }
 #terminals.grid-layout::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.25); }
 
-/* Grid project group heading */
+.grid-group {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex-shrink: 0;
+  min-width: 0;
+}
+.grid-group + .grid-group { margin-top: 6px; }
+
+/* grid-template-columns and grid-auto-rows set by layoutGridGroups() */
+.grid-group-body {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.grid-group-body--scroll-x { overflow-x: auto; }
+.grid-group-body::-webkit-scrollbar { height: 8px; }
+.grid-group-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 4px; }
+
+/* Grid group heading */
 .grid-project-heading {
-  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   font-size: 14px;
   font-weight: 600;
   color: #c0c1d8;
@@ -1866,17 +1924,19 @@ body { display: flex; flex-direction: column; }
   letter-spacing: 0.3px;
   background: rgba(255,255,255,0.06);
   border-radius: 6px;
-  margin-top: 20px;
 }
-.grid-project-heading:first-child {
-  margin-top: 0;
+.grid-group-count {
+  font-size: 11px;
+  font-weight: 400;
+  color: #7a7a90;
 }
 
-/* Grid card wrapper */
+/* Grid card wrapper; its height comes from the group's row height */
 .grid-card {
   display: flex;
   flex-direction: column;
-  height: 450px;
+  min-height: 0;
+  min-width: 0;
   border: 1px solid rgba(255,255,255,0.06);
   border-radius: 8px;
   overflow: hidden;

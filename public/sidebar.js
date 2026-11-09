@@ -105,6 +105,7 @@ let statusRegroupTimer = null;
 let renderedStatuses = new Map(); // sessionId → status it was rendered under
 function onSessionStatusChanged() {
   paintSessionsTabBadge();
+  if (typeof onGridStatusChanged === 'function') onGridStatusChanged();
   if (sidebarGroupMode !== 'status' || statusRegroupTimer) return;
   statusRegroupTimer = setTimeout(() => {
     statusRegroupTimer = null;
