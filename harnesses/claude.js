@@ -244,7 +244,7 @@ function hashHead(fd, stat) {
 /** Accumulator. Every field is either a first-occurrence or a running total,
  *  which is what makes resuming mid-file valid. */
 function emptyState() {
-  return { summary: '', messageCount: 0, textParts: [], slug: null, customTitle: null, aiTitle: null, firstTimestamp: null, lastTimestamp: null };
+  return { summary: '', messageCount: 0, textParts: [], slug: null, customTitle: null, aiTitle: null, firstTimestamp: null, lastTimestamp: null, entrypoint: null };
 }
 
 function stateFrom(prev) {
@@ -257,6 +257,7 @@ function stateFrom(prev) {
     aiTitle: prev.aiTitle || null,
     firstTimestamp: prev.firstTimestamp || null,
     lastTimestamp: prev.lastTimestamp || null,
+    entrypoint: prev.entrypoint || null,
   };
 }
 
@@ -270,6 +271,11 @@ function applyLine(line, st) {
   }
 
   if (entry.slug && !st.slug) st.slug = entry.slug;
+  // How the CLI ran: 'cli' in a terminal, 'sdk-cli' for `claude -p` (cron
+  // jobs, scripts). Once a session ran in a terminal it stays 'cli'.
+  if (typeof entry.entrypoint === 'string' && entry.entrypoint && st.entrypoint !== 'cli') {
+    st.entrypoint = entry.entrypoint === 'cli' ? 'cli' : (st.entrypoint || entry.entrypoint);
+  }
   if (entry.type === 'custom-title' && entry.customTitle) st.customTitle = entry.customTitle;
   if (entry.type === 'ai-title' && entry.aiTitle) st.aiTitle = entry.aiTitle;
 
@@ -339,6 +345,7 @@ function readSessionFile(filePath, folder, projectPath, prev = null) {
       messageCount: st.messageCount, textContent: st.textParts.join('\n'),
       slug: st.slug, customTitle: st.customTitle, aiTitle: st.aiTitle,
       firstTimestamp: st.firstTimestamp, lastTimestamp: st.lastTimestamp,
+      entrypoint: st.entrypoint,
       headHash,
       // A complete JSON value without a newline is displayed but cannot be
       // accumulated safely: re-read it next time instead of double-counting it.

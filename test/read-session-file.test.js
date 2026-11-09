@@ -248,3 +248,21 @@ test('capped parser state upgrades once, then appends full conversation text inc
     assert.ok(incremental.bytesRead < upgraded.indexedBytes / 10, 'later changes must resume incrementally');
   });
 });
+
+test('the entrypoint says whether a session ran headless, and a terminal turn wins', () => {
+  withTmp((dir) => {
+    const file = path.join(dir, 'session.jsonl');
+    fs.writeFileSync(file, line({ type: 'user', entrypoint: 'sdk-cli', message: 'Use the todo skill' })
+      + line({ type: 'assistant', entrypoint: 'sdk-cli', message: { content: 'done' } }), 'utf8');
+    const headless = readSessionFile(file, FOLDER, PROJECT);
+    assert.equal(headless.entrypoint, 'sdk-cli');
+
+    // Resumed later in a terminal: read from where the last pass stopped.
+    fs.appendFileSync(file, line({ type: 'user', entrypoint: 'cli', message: 'and now by hand' }));
+    const resumed = readSessionFile(file, FOLDER, PROJECT, headless);
+    assert.equal(resumed.entrypoint, 'cli');
+
+    fs.appendFileSync(file, line({ type: 'assistant', entrypoint: 'sdk-cli', message: { content: 'again' } }));
+    assert.equal(readSessionFile(file, FOLDER, PROJECT, resumed).entrypoint, 'cli', 'once in a terminal, it stays cli');
+  });
+});

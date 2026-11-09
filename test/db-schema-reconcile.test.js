@@ -722,6 +722,55 @@ test('test sessions are archived once when indexed, and stay unarchived when und
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('headless (claude -p) sessions are archived once when indexed', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switchboard-headless-sessions-'));
+  try {
+    const r = runInElectronNode(`
+      const assert = require('node:assert/strict');
+      const db = require('./db');
+      const row = (sessionId, entrypoint) => ({ sessionId, folder: 'f', projectPath: '/p', summary: 'x', firstPrompt: 'x',
+        created: '2026-11-09T00:00:00Z', modified: '2026-11-09T00:00:00Z', entrypoint });
+      db.upsertCachedSessions([row('cron', 'sdk-cli'), row('terminal', 'cli'), row('codex', null)]);
+      assert.equal(db.getMeta('cron')?.archived, 1);
+      assert.ok(!db.getMeta('terminal')?.archived);
+      assert.ok(!db.getMeta('codex')?.archived);
+      // Unarchived by hand: a re-index leaves it be.
+      db.setArchived('cron', 0);
+      db.upsertCachedSessions([row('cron', 'sdk-cli')]);
+      assert.equal(db.getMeta('cron')?.archived, 0);
+    `, dir);
+    assert.equal(r.status, 0, r.stderr);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('headless sessions indexed before the rule are archived once at start-up, from the transcript head', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switchboard-headless-sweep-'));
+  try {
+    const cron = path.join(dir, 'cron.jsonl');
+    const term = path.join(dir, 'term.jsonl');
+    fs.writeFileSync(cron, JSON.stringify({ type: 'user', entrypoint: 'sdk-cli', message: 'x' }) + '\n');
+    fs.writeFileSync(term, JSON.stringify({ type: 'user', entrypoint: 'cli', message: 'x' }) + '\n');
+    let r = runInElectronNode(`
+      const db = require('./db');
+      const row = (sessionId, sessionFile) => ({ sessionId, folder: 'f', projectPath: '/p', summary: 'x', firstPrompt: 'x', created: '', modified: '', sessionFile });
+      db.upsertCachedSessions([row('cron', ${JSON.stringify(cron)}), row('term', ${JSON.stringify(term)})]);
+      const Database = require('better-sqlite3');
+      const raw = new Database(require('path').join(process.env.SWITCHBOARD_DATA_DIR, 'switchboard.db'));
+      raw.prepare("DELETE FROM settings WHERE key = 'headless_sessions_archived_v1'").run();
+      raw.close();
+    `, dir);
+    assert.equal(r.status, 0, r.stderr);
+    r = runInElectronNode(`
+      const assert = require('node:assert/strict');
+      const db = require('./db');
+      assert.equal(db.getMeta('cron')?.archived, 1);
+      assert.ok(!db.getMeta('term')?.archived);
+      assert.equal(db.getCachedSession('term').entrypoint, 'cli');
+    `, dir);
+    assert.equal(r.status, 0, r.stderr);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('test sessions indexed before the rule are archived once at start-up', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switchboard-test-sessions-sweep-'));
   try {

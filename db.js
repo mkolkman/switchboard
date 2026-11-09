@@ -181,6 +181,8 @@ if (migrations.length > currentDbVersion) {
   for (const col of [
     'customTitle TEXT', 'textContent TEXT', 'headHash TEXT',
     'indexedBytes INTEGER DEFAULT 0', 'firstTimestamp TEXT', 'lastTimestamp TEXT',
+    // How Claude ran it: 'cli' (a terminal) or 'sdk-cli' (`claude -p`).
+    'entrypoint TEXT',
   ]) {
     if (!cols.has(col.split(' ')[0])) db.exec(`ALTER TABLE session_cache ADD COLUMN ${col}`);
   }
@@ -393,8 +395,8 @@ const stmts = {
     FROM session_cache
   `),
   cacheUpsert: db.prepare(`
-    INSERT INTO session_cache (sessionId, folder, projectPath, summary, firstPrompt, created, modified, messageCount, slug, aiTitle, fileMtime, runtime, sessionFile, customTitle, textContent, headHash, indexedBytes, firstTimestamp, lastTimestamp)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO session_cache (sessionId, folder, projectPath, summary, firstPrompt, created, modified, messageCount, slug, aiTitle, fileMtime, runtime, sessionFile, customTitle, textContent, headHash, indexedBytes, firstTimestamp, lastTimestamp, entrypoint)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(sessionId) DO UPDATE SET
       folder = excluded.folder, projectPath = excluded.projectPath,
       summary = excluded.summary, firstPrompt = excluded.firstPrompt,
@@ -404,7 +406,8 @@ const stmts = {
       runtime = excluded.runtime, sessionFile = excluded.sessionFile,
       customTitle = excluded.customTitle, textContent = excluded.textContent,
       headHash = excluded.headHash, indexedBytes = excluded.indexedBytes,
-      firstTimestamp = excluded.firstTimestamp, lastTimestamp = excluded.lastTimestamp
+      firstTimestamp = excluded.firstTimestamp, lastTimestamp = excluded.lastTimestamp,
+      entrypoint = COALESCE(excluded.entrypoint, entrypoint)
   `),
   cacheGetByFolder: db.prepare('SELECT sessionId, fileMtime FROM session_cache WHERE folder = ?'),
   cacheGetSession: db.prepare('SELECT * FROM session_cache WHERE sessionId = ?'),
@@ -563,17 +566,28 @@ function isTestSessionPrompt(prompt) {
   return TEST_SESSION_PROMPT.test(String(prompt || '').trim());
 }
 
+// A run without a terminal (`claude -p`: the cron jobs for the morning
+// briefing, the timelog, Help Scout drafts, and other scripts). Nobody works
+// in these, so they are archived on sight, like test sessions.
+function isHeadlessEntrypoint(entrypoint) {
+  return /^sdk-/.test(String(entrypoint || ''));
+}
+
 const upsertCachedSessionsBatch = db.transaction((sessions) => {
   for (const s of sessions) {
-    const before = isTestSessionPrompt(stmts.cacheGetSession.get(s.sessionId)?.firstPrompt);
+    const prev = stmts.cacheGetSession.get(s.sessionId);
+    const before = isTestSessionPrompt(prev?.firstPrompt);
     if (!before && isTestSessionPrompt(s.firstPrompt)) stmts.upsertArchived.run(s.sessionId, 1);
+    // Archived once, when it is first seen as headless: unarchived by hand, it stays.
+    if (!isHeadlessEntrypoint(prev?.entrypoint) && isHeadlessEntrypoint(s.entrypoint)) stmts.upsertArchived.run(s.sessionId, 1);
     stmts.cacheUpsert.run(
       s.sessionId, s.folder, s.projectPath, s.summary,
       s.firstPrompt, s.created, s.modified, s.messageCount || 0,
       s.slug || null, s.aiTitle || null, s.fileMtime || null,
       s.runtime || 'claude', s.sessionFile || null,
       s.customTitle || null, s.textContent || null, s.headHash || null,
-      s.indexedBytes || 0, s.firstTimestamp || null, s.lastTimestamp || null
+      s.indexedBytes || 0, s.firstTimestamp || null, s.lastTimestamp || null,
+      s.entrypoint || null
     );
   }
 });
@@ -588,6 +602,29 @@ db.transaction(() => {
   if (db.prepare('SELECT value FROM settings WHERE key = ?').get(key)) return;
   for (const row of db.prepare('SELECT sessionId, firstPrompt FROM session_cache').all()) {
     if (isTestSessionPrompt(row.firstPrompt)) stmts.upsertArchived.run(row.sessionId, 1);
+  }
+  db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(key, 'true');
+})();
+
+// The headless sessions indexed before they were archived on sight: once. Their
+// cache rows have no entrypoint yet, and every transcript line carries it, so
+// the head of the file is enough.
+db.transaction(() => {
+  const key = 'headless_sessions_archived_v1';
+  if (db.prepare('SELECT value FROM settings WHERE key = ?').get(key)) return;
+  const setEntrypoint = db.prepare('UPDATE session_cache SET entrypoint = ? WHERE sessionId = ?');
+  const rows = db.prepare("SELECT sessionId, sessionFile FROM session_cache WHERE entrypoint IS NULL AND COALESCE(runtime, 'claude') = 'claude' AND sessionFile IS NOT NULL").all();
+  const buf = Buffer.alloc(65536);
+  for (const row of rows) {
+    let fd = null;
+    try {
+      fd = fs.openSync(row.sessionFile, 'r');
+      const head = buf.toString('utf8', 0, fs.readSync(fd, buf, 0, buf.length, 0));
+      const entrypoint = head.match(/"entrypoint":"([^"]+)"/)?.[1];
+      if (!entrypoint) continue;
+      setEntrypoint.run(entrypoint, row.sessionId);
+      if (isHeadlessEntrypoint(entrypoint)) stmts.upsertArchived.run(row.sessionId, 1);
+    } catch {} finally { if (fd !== null) fs.closeSync(fd); }
   }
   db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(key, 'true');
 })();
