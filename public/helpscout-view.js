@@ -23,6 +23,9 @@ const HELPSCOUT_GROUPS = [
   { id: 'spam', label: 'Spam', hint: 'The most recent spam' },
 ];
 const HELPSCOUT_STATUSES = ['active', 'pending', 'closed', 'spam'];
+// What you have seen survives a restart, so a ticket that came in while
+// Switchboard was closed is still marked (helpscoutLoadSeen).
+const HELPSCOUT_SEEN_KEY = 'helpscoutSeen';
 // The skill that logs each kind of suggestion; the rest go back to customer-support.
 const HELPSCOUT_LOG_SKILLS = {
   faq: '/movelab-claude-skills:log-nohrd-faq',
@@ -45,6 +48,8 @@ const helpscoutViewState = {
   draftExtras: new Map(), // conversation id → the extra info typed for Claude
   inboxGen: 0, // bumped when the app changes, so an inbox read from the old app is dropped
   app: null, // the app Settings picks, before the inbox says so (helpscoutApp)
+  seen: null, // conversation id → its key when last opened (helpscout-new.js), or null before the first load
+  seenFor: null, // the app `seen` belongs to: each app has its own ticket ids
 };
 
 // Settings' choice (support-backend.js BACKEND_SETTING) by the name the apps give themselves.
@@ -55,6 +60,51 @@ const helpscoutAppName = (backend) => HELPSCOUT_APP_NAMES[backend] || 'Help Scou
 window.api.getSetting('supportBackend').then((backend) => {
   if (!helpscoutViewState.app) helpscoutViewState.app = helpscoutAppName(backend);
 }).catch(() => {});
+
+// Help Scout keeps the key it always had; another app gets its own.
+const helpscoutSeenStorageKey = (app) => (app === 'Help Scout' ? HELPSCOUT_SEEN_KEY : `${HELPSCOUT_SEEN_KEY}:${app}`);
+
+function helpscoutLoadSeen(app) {
+  try { return JSON.parse(localStorage.getItem(helpscoutSeenStorageKey(app)) || 'null'); } catch { return null; }
+}
+function helpscoutSaveSeen() {
+  const s = helpscoutViewState;
+  if (!s.seenFor) return;
+  try { localStorage.setItem(helpscoutSeenStorageKey(s.seenFor), JSON.stringify(s.seen || {})); } catch {}
+}
+
+/** Opening a conversation marks it seen as it is in the list now. */
+function helpscoutMarkSeen(id) {
+  const s = helpscoutViewState;
+  const conv = s.inbox?.conversations?.find(c => c.id === id);
+  if (!conv) return;
+  s.seen = s.seen || {};
+  if (s.seen[id] === helpscoutSeenKey(conv)) return;
+  s.seen[id] = helpscoutSeenKey(conv);
+  helpscoutSaveSeen();
+  paintHelpscoutBadge();
+}
+
+function helpscoutNew() {
+  const s = helpscoutViewState;
+  return helpscoutNewSummary(s.inbox?.conversations, s.seen || {});
+}
+
+// On the tab, or on the ••• button while the tab sits in its menu, like the
+// Production tab's alert dot (grafana-view.js). The tooltip says what is new.
+function paintHelpscoutBadge() {
+  const tab = document.querySelector('.sidebar-tab[data-tab="helpscout"]');
+  if (!tab) return;
+  const summary = helpscoutNew();
+  const base = tab.dataset.baseTitle || (tab.dataset.baseTitle = tab.title);
+  const text = helpscoutNewText(summary);
+  tab.title = text ? `${base}\n${text}` : base;
+  document.querySelectorAll('.hsv-tab-badge').forEach(b => b.remove());
+  if (!summary.ids.size) return;
+  const more = document.getElementById('sidebar-more-btn');
+  const host = tab.style.display === 'none' && more ? more : tab;
+  host.insertAdjacentHTML('beforeend', `<span class="hsv-tab-badge${summary.mine ? ' hsv-tab-badge--mine' : ''}"></span>`);
+}
 
 const hsvAttr = (value) => escapeHtml(value).replace(/"/g, '&quot;');
 
@@ -69,7 +119,7 @@ function helpscoutBackendChanged(backend) {
   if (typeof sessionCtxTickets !== 'undefined') sessionCtxTickets.clear();
   // A read still on its way is the old app's: drop it (loadHelpscoutView), and read anew.
   s.inboxGen++;
-  Object.assign(s, { inbox: null, error: null, loading: false, mailbox: null, selectedId: null, conversation: null, convError: null, notice: null, generating: null, generated: null });
+  Object.assign(s, { seen: null, seenFor: null, inbox: null, error: null, loading: false, mailbox: null, selectedId: null, conversation: null, convError: null, notice: null, generating: null, generated: null });
   // Ticket chips on sessions now open here or on the web (session-context.js).
   if (typeof refreshSessionContextViews === 'function') refreshSessionContextViews(activeSessionId);
   if (activeTab === 'helpscout') { showHelpscoutView(); }
@@ -99,14 +149,32 @@ async function loadHelpscoutView({ quiet = false } = {}) {
   if (gen !== helpscoutViewState.inboxGen) return;
   helpscoutViewState.loading = false;
   if (result?.error) helpscoutViewState.error = result.error;
-  else { helpscoutViewState.error = null; helpscoutViewState.inbox = result; helpscoutViewState.app = result.app || helpscoutViewState.app; }
+  else {
+    const s = helpscoutViewState;
+    s.error = null;
+    s.inbox = result;
+    s.app = result.app || s.app;
+    const app = helpscoutApp();
+    if (s.seenFor !== app) { s.seen = helpscoutLoadSeen(app); s.seenFor = app; }
+    s.seen = helpscoutSeenAfterLoad(result.conversations, s.seen);
+    helpscoutSaveSeen();
+    // What is on screen is seen, also when it changed under you (a reply you sent, an assign).
+    if (activeTab === 'helpscout' && s.selectedId) helpscoutMarkSeen(s.selectedId);
+  }
+  paintHelpscoutBadge();
   renderHelpscoutViewList();
 }
+
+// The markers need the inbox while the tab is closed too; the open tab reads
+// it on its own timer (showHelpscoutView).
+setTimeout(() => loadHelpscoutView({ quiet: true }), 15000);
+setInterval(() => { if (activeTab !== 'helpscout') loadHelpscoutView({ quiet: true }); }, HELPSCOUT_VIEW_REFRESH_MS);
 
 async function openHelpscoutConversation(id, { quiet = false } = {}) {
   const s = helpscoutViewState;
   if (s.selectedId !== id) { s.conversation = null; s.notice = null; s.composer = 'reply'; }
   s.selectedId = id;
+  helpscoutMarkSeen(id);
   s.convLoading = true;
   renderHelpscoutViewList();
   if (!quiet) renderHelpscoutViewMain();
@@ -341,10 +409,10 @@ async function helpscoutSetSuggestion(sid, status) {
 
 // --- Sidebar ---
 
-function helpscoutViewRow(c, selectedId) {
+function helpscoutViewRow(c, selectedId, isNew = false) {
   const who = c.group === 'assigned' && c.assignee ? c.assignee.name : c.customer.name || c.customer.email;
   const ago = helpscoutAgo(c.group === 'closed' || c.group === 'spam' ? c.updatedAt : c.waitingSince || c.updatedAt);
-  return `<div class="ghv-row${c.id === selectedId ? ' selected' : ''}" data-conv="${c.id}" title="${hsvAttr(`#${c.number} ${c.subject}\n${c.preview}`)}">
+  return `<div class="ghv-row${c.id === selectedId ? ' selected' : ''}${isNew ? ' hsv-row--new' : ''}" data-conv="${c.id}" title="${hsvAttr(`${isNew ? 'New since you last opened it\n' : ''}#${c.number} ${c.subject}\n${c.preview}`)}">
       <div class="ghv-row-title">${escapeHtml(c.subject)}</div>
       <div class="ghv-row-meta"><span class="ghv-row-ref">#${c.number}</span><span class="ghv-row-author">${escapeHtml(who)}</span>
         ${c.status === 'pending' ? '<span class="hsv-pending">pending</span>' : ''}<span class="ws-flex"></span><span class="gh-muted">${escapeHtml(ago)}</span></div>
@@ -364,11 +432,13 @@ function renderHelpscoutViewList() {
   const inbox = s.inbox;
   const status = s.loading ? 'Loading…' : inbox?.fetchedAt ? `Updated ${escapeHtml(formatDate(new Date(inbox.fetchedAt)))}` : '';
   const convs = (inbox?.conversations || []).filter(c => !s.mailbox || c.mailboxId === s.mailbox);
+  const fresh = helpscoutNew().ids;
   const groups = HELPSCOUT_GROUPS.map(g => {
     const items = convs.filter(c => c.group === g.id);
     const open = !s.collapsed.has(g.id);
-    return `<div class="ghv-section"><div class="ghv-section-h hsv-group-h" data-group="${g.id}" title="${hsvAttr(g.hint)}"><span class="hsv-arrow${open ? '' : ' shut'}">${PICONS.chevronDown(9)}</span>${escapeHtml(g.label)}<span class="ghv-count">${items.length}</span></div>
-      ${open ? (items.length ? items.map(c => helpscoutViewRow(c, s.selectedId)).join('') : '<div class="ghv-empty">Nothing here.</div>') : ''}</div>`;
+    const newCount = items.filter(c => fresh.has(c.id)).length;
+    return `<div class="ghv-section"><div class="ghv-section-h hsv-group-h" data-group="${g.id}" title="${hsvAttr(g.hint)}"><span class="hsv-arrow${open ? '' : ' shut'}">${PICONS.chevronDown(9)}</span>${escapeHtml(g.label)}<span class="ghv-count">${items.length}</span>${newCount ? `<span class="hsv-new-count" title="${newCount} new since you last opened them">${newCount} new</span>` : ''}</div>
+      ${open ? (items.length ? items.map(c => helpscoutViewRow(c, s.selectedId, fresh.has(c.id))).join('') : '<div class="ghv-empty">Nothing here.</div>') : ''}</div>`;
   }).join('');
   const toLog = (inbox?.suggestions || []).filter(x => x.status === 'open');
   const mailboxes = inbox?.mailboxes || [];

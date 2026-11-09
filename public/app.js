@@ -630,10 +630,11 @@ function updateMoreButton() {
   sidebarMoreBtn.innerHTML = tab ? tab.innerHTML : moreIdleIcon;
   sidebarMoreBtn.title = tab ? tab.title : 'More';
   sidebarMoreBtn.classList.toggle('active', !!tab);
-  // Its icon was just redrawn: put the Grafana alert and Sessions badges back.
+  // Its icon was just redrawn: put the Grafana, Sessions and Help Scout badges back.
   if (typeof paintGrafanaBadge === 'function') paintGrafanaBadge();
   // Not while this file loads: the session state further down does not exist yet.
   if (sessionsTabBadgeReady && typeof paintSessionsTabBadge === 'function') paintSessionsTabBadge();
+  if (typeof paintHelpscoutBadge === 'function' && typeof helpscoutViewState !== 'undefined') paintHelpscoutBadge();
 }
 
 sidebarMoreBtn.addEventListener('click', (e) => {

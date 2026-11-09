@@ -8227,3 +8227,12 @@ button.gh-srow-line { width: 100%; padding: 0; border: 0; background: none; font
 .sessions-tab-input { position: absolute; top: 5px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: #e0a050; box-shadow: 0 0 0 2px #18181f; pointer-events: none; }
 /* The collapsed rail copies the tab's icon; its list already shows each session's state. */
 .rail-mode .sessions-tab-count, .rail-mode .sessions-tab-input { display: none; }
+
+/* --- Help Scout: new conversations (helpscout-view.js, helpscout-new.js) --- */
+.sidebar-tab[data-tab="helpscout"] { position: relative; }
+.hsv-tab-badge { position: absolute; top: 5px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: #6fa8dc; box-shadow: 0 0 0 2px #18181f; pointer-events: none; }
+.hsv-tab-badge--mine { background: #e0a050; }
+.rail-mode .hsv-tab-badge { display: none; }
+.hsv-new-count { margin-left: 6px; font-size: 10px; font-weight: 600; color: #e0a050; }
+.ghv-row.hsv-row--new { box-shadow: inset 2px 0 0 #e0a050; }
+.ghv-row.hsv-row--new .ghv-row-title { color: #ececf6; font-weight: 600; }
