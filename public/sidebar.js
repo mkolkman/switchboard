@@ -64,7 +64,7 @@ function lastActivityOf(sessions) {
 
 function statusOfSession(session) {
   const id = session.sessionId;
-  return sessionStatus({
+  const status = sessionStatus({
     attention: attentionSessions.has(id),
     unread: responseReadySessions.has(id),
     busy: sessionBusyState.get(id) === true,
@@ -73,6 +73,8 @@ function statusOfSession(session) {
     nowMs: Date.now(),
     maxAgeDays: sessionMaxAgeDays,
   });
+  // Held while open (app.js); a turn you start in it still moves it to Working.
+  return id === heldNeedsYouId && status !== 'working' ? 'attention' : status;
 }
 
 // On the Sessions tab (or the ••• button while it sits in that menu): how many

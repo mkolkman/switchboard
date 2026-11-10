@@ -56,8 +56,18 @@ window._openSessions = openSessions;
 // terminal after the Electron process itself restarts.
 const ACTIVE_SESSION_KEY = 'activeSessionId';
 let activeSessionId = sessionStorage.getItem(ACTIVE_SESSION_KEY) || localStorage.getItem(ACTIVE_SESSION_KEY) || null;
+// A session that needed you stays under Needs you while you have it open,
+// even once it counts as read, so its row does not jump away the moment you
+// click it. It moves when you pick another session.
+let heldNeedsYouId = null;
+
 function setActiveSession(id) {
   activeSessionId = id;
+  // Leaving the session that was held under Needs you lets it move on.
+  if (heldNeedsYouId && heldNeedsYouId !== id) {
+    heldNeedsYouId = null;
+    if (typeof onSessionStatusChanged === 'function') onSessionStatusChanged();
+  }
   if (id) {
     sessionStorage.setItem(ACTIVE_SESSION_KEY, id);
     localStorage.setItem(ACTIVE_SESSION_KEY, id);
@@ -286,6 +296,7 @@ function markUnread(sessionId) {
 function clearNotifications(sessionId) {
   // Opening a session is not an event: the row stays where it is so the
   // list does not reshuffle under the pointer.
+  if (attentionSessions.has(sessionId) || responseReadySessions.has(sessionId)) heldNeedsYouId = sessionId;
   clearUnread(sessionId);
   attentionSessions.delete(sessionId);
   forEachSessionItem(sessionId, item => item.classList.remove('needs-attention'));
