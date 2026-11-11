@@ -616,6 +616,64 @@ function openSessionInSessionsTab(sessionId) {
 function refreshSessionContextViews(sessionId) {
   if (sessionId === activeSessionId) renderSessionContextHeader();
   refreshSidebarContextLabels();
+  paintPrSessionMarks();
+}
+
+// --- Running sessions on a PR, shown in its number label ---
+
+const PR_SESSION_RANK = { idle: 0, working: 1, needs: 2 };
+const PR_SESSION_TITLES = {
+  needs: 'A Claude session on this PR needs you',
+  working: 'A Claude session is working on this PR',
+  idle: 'A Claude session on this PR is waiting for your next prompt',
+};
+let prSessionCache = null; // { at, states }
+
+/**
+ * PR key (lower case) → the state of the running sessions on it: needs (asked
+ * for you, or a turn you have not read), working, or idle; the one most in
+ * need wins. A session is on a PR when it is linked to it or works on its
+ * branch. Read again at most every half second, as every label asks.
+ */
+function prSessionStates() {
+  if (prSessionCache && Date.now() - prSessionCache.at < 500) return prSessionCache.states;
+  const states = new Map();
+  const running = new Set([...activePtyIds, ...[...pendingSessions.keys()].filter(isSessionRunning)]);
+  for (const id of running) {
+    const busy = sessionBusyState.get(id) === true;
+    const state = attentionSessions.has(id) || (responseReadySessions.has(id) && !busy) ? 'needs' : busy ? 'working' : 'idle';
+    const keys = new Set(sessionContexts(id).filter(c => c.kind === 'pr').map(c => c.key));
+    // Running sessions are few, so their branch is read even when not opened in this run.
+    const branchPr = sessionBranchPr(id);
+    if (branchPr) keys.add(branchPr.key.toLowerCase());
+    for (const key of keys) {
+      if (!states.has(key) || PR_SESSION_RANK[state] > PR_SESSION_RANK[states.get(key)]) states.set(key, state);
+    }
+  }
+  prSessionCache = { at: Date.now(), states };
+  return states;
+}
+
+/** The Claude mark for a PR's number label, or '' when no session runs on it. */
+function prSessionMark(prKey) {
+  const state = prSessionStates().get(String(prKey).toLowerCase());
+  if (!state) return '';
+  // Working: the star of Claude Code's own spinner, drawn by the stylesheet.
+  return `<span class="gh-pr-claude gh-pr-claude--${state}" title="${escapeHtml(PR_SESSION_TITLES[state])}">${state === 'working' ? '' : ICONS.claude(10)}</span>`;
+}
+
+/** Sessions started, stopped or changed state: the marks on screen follow. */
+function paintPrSessionMarks() {
+  const chips = document.querySelectorAll('.gh-pr[data-pr]');
+  if (!chips.length) return;
+  prSessionCache = null;
+  for (const chip of chips) {
+    const html = prSessionMark(chip.dataset.pr);
+    const old = chip.querySelector('.gh-pr-claude');
+    if (old && old.outerHTML === html) continue;
+    if (old) old.remove();
+    if (html) chip.querySelector('.gh-pr-num')?.insertAdjacentHTML('afterend', html);
+  }
 }
 
 loadSessionLinks().then(() => refreshSessionContextViews(activeSessionId));

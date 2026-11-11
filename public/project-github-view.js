@@ -132,7 +132,7 @@ function githubPrChip(pr, itemKey) {
   const linkText = { closes: 'closes this issue', linked: 'linked in Development', mentions: 'mentions this issue' }[pr.link] || '';
   const title = `${pr.repo}#${pr.number}: ${pr.title}\n${stateText}${marks.review ? ', ' + marks.review : ''}, ${linkText}${marks.requested ? `\n${marks.requested}` : ''}${marks.mine ? '\n' + marks.mine : ''}\nClick to review here`;
   return `<button type="button" class="gh-pr gh-pr--${state}${pr.link === 'mentions' ? ' gh-pr--mention' : ''}" data-item="${escapeHtml(itemKey)}" data-pr="${escapeHtml(`${pr.repo}#${pr.number}`)}" title="${escapeHtml(title)}">`
-    + `<span class="gh-pr-num">#${pr.number}</span>${marks.html}</button>`;
+    + `<span class="gh-pr-num">#${pr.number}</span>${typeof prSessionMark === 'function' ? prSessionMark(`${pr.repo}#${pr.number}`) : ''}${marks.html}</button>`;
 }
 
 // --- Release status: which tag a merged PR shipped in (github-releases.js words it) ---
