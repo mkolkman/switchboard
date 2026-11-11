@@ -1399,6 +1399,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     // The more button shares the tab styling but opens a menu instead.
     if (!tabName || tabName === activeTab) return;
     // Leaving the Projects tab takes its page, strip and pane with it.
+    if (activeTab === 'sessions') setGridAsideForTab();
     if (activeTab === 'projects' && typeof leaveProjectViews === 'function') leaveProjectViews();
     if (activeTab === 'github' && typeof hideGithubView === 'function') hideGithubView();
     if (activeTab === 'todo' && typeof hideTodoView === 'function') hideTodoView();
@@ -1432,7 +1433,9 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     // terminal, or the placeholder.
     function restoreTerminalArea() {
       hideAllViewers();
-      if (gridViewActive) {
+      if (tabName === 'sessions' && !gridViewActive && !activeTaskView && gridViewWanted()) {
+        showGridView();
+      } else if (gridViewActive) {
         // Grid is still set up — just re-show it and refit
         placeholder.style.display = 'none';
         terminalHeader.style.display = 'none';
@@ -1701,7 +1704,7 @@ loadProjects().then(async () => {
   await restoreActiveTaskView();
   await restorePersistedTerminalProcesses();
   // Restore grid view preference before opening sessions so they enter grid mode
-  if (!activeTaskView && localStorage.getItem('gridViewActive') === '1') {
+  if (!activeTaskView && activeTab === 'sessions' && gridViewWanted()) {
     showGridView();
   }
   // Restore the active session after a renderer reload or full app restart.

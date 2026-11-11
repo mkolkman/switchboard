@@ -401,9 +401,9 @@ function initGridObservers() {
   }).observe(terminalsEl);
 }
 
-function hideGridView() {
+function hideGridView({ remember = true } = {}) {
   gridViewActive = false;
-  localStorage.setItem('gridViewActive', '0');
+  if (remember) localStorage.setItem('gridViewActive', '0');
   unwrapGridCards();
   terminalsEl.classList.remove('grid-layout');
   gridViewer.style.display = 'none';
@@ -411,7 +411,22 @@ function hideGridView() {
   if (btn) btn.classList.remove('active');
 }
 
+// The grid belongs to the Sessions tab. Other tabs (Projects shows a session
+// in its own layout) set it aside and the Sessions tab brings it back.
+function gridViewWanted() {
+  return localStorage.getItem('gridViewActive') === '1';
+}
+
+function setGridAsideForTab() {
+  if (gridViewActive) hideGridView({ remember: false });
+}
+
 function toggleGridView() {
+  if (!gridViewActive && activeTab !== 'sessions') {
+    localStorage.setItem('gridViewActive', '1');
+    document.querySelector('.sidebar-tab[data-tab="sessions"]')?.click();
+    return;
+  }
   if (gridViewActive) {
     const restoreId = gridFocusedSessionId || activeSessionId;
     hideGridView();
