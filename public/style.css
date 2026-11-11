@@ -7327,7 +7327,7 @@ body.fp-resizing webview { pointer-events: none; }
 .gh-pr-claude--working::before {
   content: '\00B7';
   color: #d97757; font-family: -apple-system, system-ui, sans-serif; font-size: 11px; line-height: 1;
-  animation: gh-pr-claude-star 1.2s steps(1, end) infinite;
+  animation: gh-pr-claude-star 2.4s steps(1, end) infinite;
 }
 @keyframes gh-pr-claude-star {
   0% { content: '\00B7'; }
