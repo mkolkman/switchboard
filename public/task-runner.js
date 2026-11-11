@@ -343,6 +343,7 @@ function updateTaskHeader(run) {
   terminalHeaderStatus.className = run.running ? 'running' : (run.state === 'failed' ? 'failed' : 'stopped');
   terminalHeaderStatus.textContent = taskStateText(run) || 'Ready';
   terminalStopBtn.style.display = run.running ? '' : 'none';
+  if (typeof terminalArchiveBtn !== 'undefined') terminalArchiveBtn.style.display = 'none';
   const restartButton = document.getElementById('terminal-restart-task-btn');
   if (restartButton) restartButton.style.display = '';
 }

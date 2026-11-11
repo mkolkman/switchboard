@@ -1629,6 +1629,26 @@ body { display: flex; flex-direction: column; }
   background: rgba(120,130,255,0.1);
 }
 
+#terminal-archive-btn {
+  cursor: pointer;
+  background: none;
+  border: none;
+  padding: 4px;
+  line-height: 1;
+  color: #7a7a90;
+  border-radius: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s;
+}
+
+#terminal-archive-btn:hover,
+#terminal-archive-btn.archived {
+  color: #8a91ff;
+  background: rgba(120,130,255,0.1);
+}
+
 #terminal-stop-btn:hover {
   color: #e05070;
   background: rgba(224,80,112,0.1);

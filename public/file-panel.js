@@ -788,7 +788,7 @@ function addProjectBrowserToggle() {
   projectBrowserToggleEl.addEventListener('click', toggleProjectBrowser);
 
   const stopBtn = document.getElementById('terminal-stop-btn');
-  controls.insertBefore(projectBrowserToggleEl, mcpIndicatorEl || stopBtn || null);
+  controls.insertBefore(projectBrowserToggleEl, document.getElementById('terminal-archive-btn') || mcpIndicatorEl || stopBtn || null);
 }
 
 function toggleProjectBrowser() {

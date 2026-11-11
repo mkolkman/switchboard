@@ -12,6 +12,7 @@ const terminalHeaderId = document.getElementById('terminal-header-id');
 const terminalHeaderStatus = document.getElementById('terminal-header-status');
 const terminalHeaderShell = document.getElementById('terminal-header-shell');
 const terminalStopBtn = document.getElementById('terminal-stop-btn');
+const terminalArchiveBtn = document.getElementById('terminal-archive-btn');
 const runningToggle = document.getElementById('running-toggle');
 const todayToggle = document.getElementById('today-toggle');
 const planViewer = document.getElementById('plan-viewer');
@@ -846,6 +847,27 @@ terminalStopBtn.addEventListener('click', () => {
   if (activeSessionId) stopSessionNow(activeSessionId);
 });
 
+// Archive (or unarchive) the open session from its header, like the sidebar
+// row's button: a running session is stopped first.
+terminalArchiveBtn.innerHTML = ICONS.archive(15);
+terminalArchiveBtn.addEventListener('click', async () => {
+  if (activeTaskView || !activeSessionId) return;
+  const session = sessionMap.get(activeSessionId) || pendingSessions.get(activeSessionId)?.session;
+  if (!session) return;
+  await toggleArchiveSession(session);
+  updateTerminalArchiveButton();
+});
+
+function updateTerminalArchiveButton() {
+  const session = activeSessionId && (sessionMap.get(activeSessionId) || pendingSessions.get(activeSessionId)?.session);
+  terminalArchiveBtn.style.display = session && !activeTaskView ? '' : 'none';
+  if (!session) return;
+  const label = session.archived ? 'Unarchive session' : 'Archive session (stops it if running)';
+  terminalArchiveBtn.title = label;
+  terminalArchiveBtn.setAttribute('aria-label', session.archived ? 'Unarchive session' : 'Archive session');
+  terminalArchiveBtn.classList.toggle('archived', !!session.archived);
+}
+
 
 // --- Poll for active PTY sessions ---
 // Adaptive cadence: poll fast (3s) only while PTYs are running; when idle, back
@@ -923,6 +945,7 @@ function updateTerminalHeader() {
   terminalHeaderStatus.className = running ? 'running' : 'stopped';
   terminalHeaderStatus.textContent = running ? 'Running' : 'Stopped';
   terminalStopBtn.style.display = running ? '' : 'none';
+  updateTerminalArchiveButton();
   updatePtyTitle();
 }
 
