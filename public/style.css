@@ -7318,31 +7318,16 @@ body.fp-resizing webview { pointer-events: none; }
 .gh-pr--mention { opacity: 0.6; }
 .gh-pr:hover { filter: brightness(1.25); opacity: 1; }
 
-/* A Claude session runs on the PR. While it works, the star of Claude Code's
-   spinner: its rays grow and shrink (· ✢ ✳ ✶ ✻ ✽ and back). Dimmed logo while it
-   waits for you to prompt it, full colour when it needs you. */
-.gh-pr-claude { display: inline-flex; align-items: center; justify-content: center; min-width: 10px; }
+/* A Claude session runs on the PR: the Claude logo, turning slowly while it
+   works, dimmed while it waits for you to prompt it, still and in full colour
+   when it needs you. */
+.gh-pr-claude { display: inline-flex; align-items: center; }
 .gh-pr-claude svg { display: block; }
 .gh-pr-claude--idle { opacity: 0.45; }
-.gh-pr-claude--working::before {
-  content: '\00B7';
-  color: #d97757; font-family: -apple-system, system-ui, sans-serif; font-size: 11px; line-height: 1;
-  animation: gh-pr-claude-star 2.4s steps(1, end) infinite;
-}
-@keyframes gh-pr-claude-star {
-  0% { content: '\00B7'; }
-  10% { content: '\2722'; }
-  20% { content: '\2733'; }
-  30% { content: '\2736'; }
-  40% { content: '\273B'; }
-  50% { content: '\273D'; }
-  60% { content: '\273B'; }
-  70% { content: '\2736'; }
-  80% { content: '\2733'; }
-  90% { content: '\2722'; }
-}
+.gh-pr-claude--working svg { animation: gh-pr-claude-spin 3s linear infinite; }
+@keyframes gh-pr-claude-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
-  .gh-pr-claude--working::before { animation: none; content: '\2733'; }
+  .gh-pr-claude--working svg { animation: none; }
 }
 
 /* Release status of an issue's merged work: staging, a stage and its tag, or production. */

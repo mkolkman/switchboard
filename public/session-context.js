@@ -658,8 +658,7 @@ function prSessionStates() {
 function prSessionMark(prKey) {
   const state = prSessionStates().get(String(prKey).toLowerCase());
   if (!state) return '';
-  // Working: the star of Claude Code's own spinner, drawn by the stylesheet.
-  return `<span class="gh-pr-claude gh-pr-claude--${state}" title="${escapeHtml(PR_SESSION_TITLES[state])}">${state === 'working' ? '' : ICONS.claude(10)}</span>`;
+  return `<span class="gh-pr-claude gh-pr-claude--${state}" title="${escapeHtml(PR_SESSION_TITLES[state])}">${ICONS.claude(10)}</span>`;
 }
 
 /** Sessions started, stopped or changed state: the marks on screen follow. */
