@@ -1882,6 +1882,19 @@ function sessionBranch(row) {
   return null;
 }
 
+/**
+ * Whether to read the folder's own branch instead of the one in the
+ * transcript: only when the session moved out of the folder it started in
+ * (into a worktree), since gitBranch then names the start folder's branch. In
+ * the folder it started in, the transcript's branch is what it worked on; that
+ * folder's branch now is whatever was checked out since.
+ */
+function sessionMovedFolder(row, cwd) {
+  if (!row.projectPath || !cwd) return true;
+  const rel = path.relative(row.projectPath, cwd);
+  return rel.startsWith('..') || path.isAbsolute(rel);
+}
+
 // --- Sessions working on a branch (the PR panel's list) ---
 
 const SESSIONS_ON_BRANCH_DAYS = 30;
@@ -1897,7 +1910,7 @@ async function sessionWorkBranch(row) {
   try { found = sessionBranch(row); } catch {}
   let branch = found?.branch || null;
   // A session that moved into a worktree says so only through its cwd: read that folder's own branch.
-  if (found?.cwd && fs.existsSync(found.cwd)) {
+  if (found?.cwd && (!branch || sessionMovedFolder(row, found.cwd)) && fs.existsSync(found.cwd)) {
     const own = await new Promise(resolve => execFile('git', ['-C', found.cwd, 'rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 3000 }, (err, out) => resolve(err ? null : String(out).trim())));
     if (own && own !== 'HEAD') branch = own;
   }
@@ -1937,7 +1950,7 @@ ipcMain.handle('session-branch-pr', guarded(async (sessionId) => {
   if (!found) return { pr: null };
   // The folder's own branch now; a detached HEAD (a rebase in progress) or a gone folder leaves Claude's.
   const own = await new Promise(resolve => execFile('git', ['-C', found.cwd, 'rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 5000 }, (err, out) => resolve(err ? null : String(out).trim())));
-  if (own && own !== 'HEAD') found.branch = own;
+  if (own && own !== 'HEAD' && (!found.branch || sessionMovedFolder(row, found.cwd))) found.branch = own;
   if (!found.branch || found.branch === 'HEAD' || NOT_A_PR_BRANCH.has(found.branch)) return { pr: null };
   const repo = repoInfoForPath(found.cwd);
   if (!repo) return { pr: null };
