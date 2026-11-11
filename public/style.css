@@ -7324,8 +7324,7 @@ body.fp-resizing webview { pointer-events: none; }
 .gh-pr-claude { display: inline-flex; align-items: center; }
 .gh-pr-claude svg { display: block; }
 .gh-pr-claude--idle { opacity: 0.45; }
-.gh-pr-claude--working svg { animation: gh-pr-claude-spin 3s linear infinite; }
-@keyframes gh-pr-claude-spin { to { transform: rotate(360deg); } }
+.gh-pr-claude--working svg { animation: gh-ci-pulse 1.6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
   .gh-pr-claude--working svg { animation: none; }
 }
