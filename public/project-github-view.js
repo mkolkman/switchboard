@@ -1488,7 +1488,95 @@ function bindGithubSessions(project, panel) {
 
 function githubTimelineComment(c) {
   const review = c.kind === 'review' ? (REVIEW_STATE_TEXT[c.state] || ['muted', ''])[1] : '';
-  return `<div class="gh-comment"><div class="gh-comment-h"><span class="gh-who">${escapeHtml(c.author)}</span>${review ? `<span class="gh-muted">${escapeHtml(review)}</span>` : ''}<span class="ws-flex"></span><a class="gh-muted" href="${escapeHtml(c.url)}">${escapeHtml(githubAgo(c.at))}</a></div><div class="gh-md">${githubMarkdown(c.body)}</div></div>`;
+  return `<div class="gh-comment"><div class="gh-comment-h"><span class="gh-who">${escapeHtml(c.author)}</span>${review ? `<span class="gh-muted">${escapeHtml(review)}</span>` : ''}<span class="ws-flex"></span>${githubCommentActionsHtml(c)}<a class="gh-muted" href="${escapeHtml(c.url)}">${escapeHtml(githubAgo(c.at))}</a></div>${githubCommentBodyHtml(c)}</div>`;
+}
+
+// --- Editing and deleting your own comments ---
+// One comment is edited at a time, in the PR panel or in Files changed. Its
+// draft lives here, so the live repaints keep what is being typed.
+
+let githubCommentEdit = null; // { key, ref, draft, saving, error, focused }
+const githubCommentKey = (ref) => `${ref.type}:${ref.id}`;
+
+/** Edit and Delete in a comment's header, for a comment GitHub lets you change. */
+function githubCommentActionsHtml(c) {
+  const ref = c.ref;
+  if (!ref || (githubCommentEdit && githubCommentEdit.key === githubCommentKey(ref))) return '';
+  const attrs = `data-ref-type="${githubAttr(ref.type)}" data-ref-id="${Number(ref.id)}"`;
+  return `<span class="gh-comment-acts">${ref.canEdit ? `<button type="button" class="ws-ghost ws-ghost--sm" data-comment-edit ${attrs} title="Edit this comment on GitHub">Edit</button>` : ''}`
+    + `${ref.canDelete ? `<button type="button" class="ws-ghost ws-ghost--sm gh-comment-delete" data-comment-delete ${attrs} title="Delete this comment from GitHub">Delete</button>` : ''}</span>`;
+}
+
+/** A comment's text, or the box to edit it in. */
+function githubCommentBodyHtml(c) {
+  const e = c.ref && githubCommentEdit && githubCommentEdit.key === githubCommentKey(c.ref) ? githubCommentEdit : null;
+  if (!e) return `<div class="gh-md">${githubMarkdown(c.body)}</div>`;
+  return `<div class="gh-composer gh-comment-editor">
+    <textarea class="ws-input gh-edit-input" rows="${Math.min(14, Math.max(3, e.draft.split('\n').length + 1))}">${escapeHtml(e.draft)}</textarea>
+    ${e.error ? `<div class="gh-error gh-composer-error">${escapeHtml(e.error)}</div>` : ''}
+    <div class="gh-composer-acts"><span class="gh-muted">Markdown · ⌘↵ to save · saved to GitHub right away</span><span class="ws-flex"></span>
+      <button type="button" class="ws-ghost ws-ghost--sm" data-act="cancel-edit">Cancel</button>
+      <button type="button" class="ws-btn ws-btn--primary" data-act="save-edit" ${e.saving ? 'disabled' : ''}>${e.saving ? 'Saving…' : 'Save'}</button></div>
+  </div>`;
+}
+
+/**
+ * Wires Edit, Delete and the edit box in `root`. `comments` are the comments
+ * shown (to find a comment's text), `target` the PR, `repaint` draws again and
+ * `reload` reads the comments from GitHub again.
+ */
+function bindGithubCommentEdits(root, { comments, target, repaint, reload }) {
+  const refOf = (btn) => ({ type: btn.dataset.refType, id: Number(btn.dataset.refId) });
+  const find = (ref) => comments.find(c => c.ref && githubCommentKey(c.ref) === githubCommentKey(ref));
+  root.querySelectorAll('[data-comment-edit]').forEach(btn => {
+    btn.onclick = (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const c = find(refOf(btn));
+      if (!c) return;
+      githubCommentEdit = { key: githubCommentKey(c.ref), ref: c.ref, draft: c.body || '', saving: false, error: null, focused: true };
+      repaint();
+    };
+  });
+  root.querySelectorAll('[data-comment-delete]').forEach(btn => {
+    btn.onclick = async (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (btn.disabled || !confirm('Delete this comment from GitHub? This cannot be undone.')) return;
+      btn.disabled = true;
+      btn.textContent = 'Deleting…';
+      const result = await window.api.deleteGithubComment(target, refOf(btn));
+      if (result?.error) { alert(`Could not delete the comment: ${result.error}`); btn.disabled = false; btn.textContent = 'Delete'; return; }
+      await reload();
+    };
+  });
+  const e = githubCommentEdit;
+  const input = root.querySelector('.gh-edit-input');
+  if (!e || !input) return;
+  // As tall as its text, up to a point: a comment is edited where it stands.
+  const grow = () => { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight + 2, 420)}px`; };
+  grow();
+  input.oninput = () => { e.draft = input.value; grow(); };
+  input.onfocus = () => { e.focused = true; };
+  input.onblur = () => { e.focused = false; };
+  const cancel = () => { githubCommentEdit = null; repaint(); };
+  const save = async () => {
+    if (e.saving || !e.draft.trim()) return;
+    e.saving = true;
+    e.error = null;
+    repaint();
+    const result = await window.api.updateGithubComment(target, e.ref, e.draft);
+    if (result?.error) { e.saving = false; e.error = result.error; repaint(); return; }
+    if (githubCommentEdit === e) githubCommentEdit = null;
+    await reload();
+  };
+  input.onkeydown = (ev) => {
+    if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); cancel(); }
+    if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); save(); }
+  };
+  root.querySelector('[data-act="cancel-edit"]').onclick = cancel;
+  root.querySelector('[data-act="save-edit"]').onclick = save;
+  if (e.focused && document.activeElement !== input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
 }
 
 // The panel's one composer: a reply to a thread (replyTo, a comment id) or,
@@ -1985,6 +2073,12 @@ function bindGithubPanelComments(project, panel, detail) {
     const cancel = box.querySelector('[data-act="cancel-comment"]');
     if (cancel) cancel.onclick = () => { state.panelComposer = null; paintGithubPanel(project); };
     box.querySelector('[data-act="send-comment"]').onclick = () => { own().draft = input.value; postGithubPanelComment(project, detail); };
+  });
+  bindGithubCommentEdits(panel, {
+    comments: [...(detail.comments || []), ...(detail.threads || []).flatMap(t => t.comments || [])],
+    target: githubTarget(key),
+    repaint: () => paintGithubPanel(project),
+    reload: async () => { await loadGithubDetail(project, { quiet: true }); paintGithubPanel(project); },
   });
 }
 

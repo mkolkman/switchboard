@@ -922,7 +922,17 @@ const QUEUE_FAILED_LABEL = 'automerge:failed';
 const QUEUE_HEAD_LABEL = 'bot: first in queue';
 const REBASE_FAILED_LABEL = 'autorebase:non-rebaseable';
 
-const COMMENT_FIELDS = 'author { login } body createdAt url';
+const COMMENT_FIELDS = 'databaseId author { login } body createdAt url viewerCanUpdate viewerCanDelete';
+
+/**
+ * What editing or deleting a comment needs: which kind (a conversation comment
+ * is an issue comment, a comment on a line a review comment), its id, and
+ * whether GitHub lets you. Null when you may do neither.
+ */
+function commentRef(type, c) {
+  if (!c.databaseId || (!c.viewerCanUpdate && !c.viewerCanDelete)) return null;
+  return { type, id: c.databaseId, canEdit: !!c.viewerCanUpdate, canDelete: !!c.viewerCanDelete };
+}
 
 /** Everything the review panel shows for one PR, read fresh (no cache). */
 async function getPullRequest(owner, repo, number) {
@@ -943,7 +953,7 @@ async function getPullRequest(owner, repo, number) {
         comments(last: 50) { nodes { ${COMMENT_FIELDS} } }
         reviews(last: 30) { nodes { author { login } state body submittedAt url } }
         mine: reviews(last: 20, author: $me) { nodes { state body submittedAt commit { oid } } }
-        reviewThreads(last: 50) { nodes { id isResolved isOutdated path line comments(first: 20) { nodes { databaseId ${COMMENT_FIELDS} } } } }
+        reviewThreads(last: 50) { nodes { id isResolved isOutdated path line comments(first: 20) { nodes { ${COMMENT_FIELDS} } } } }
         commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts(first: 100) { nodes {
           __typename
           ... on CheckRun { databaseId name status conclusion detailsUrl isRequired(pullRequestNumber: $number) checkSuite { workflowRun { databaseId } } }
@@ -1003,13 +1013,13 @@ async function getPullRequest(owner, repo, number) {
     reviews: (pr.latestOpinionatedReviews?.nodes || []).map(n => ({ author: n.author?.login || 'ghost', state: n.state, at: n.submittedAt, url: n.url, ignored: isIgnoredReviewer(n.author) })),
     humanReview: humanReview(pr.latestOpinionatedReviews?.nodes || []),
     comments: [
-      ...(pr.comments?.nodes || []).map(c => ({ kind: 'comment', author: c.author?.login || 'ghost', body: c.body, at: c.createdAt, url: c.url })),
+      ...(pr.comments?.nodes || []).map(c => ({ kind: 'comment', author: c.author?.login || 'ghost', body: c.body, at: c.createdAt, url: c.url, ref: commentRef('issue', c) })),
       ...(pr.reviews?.nodes || []).filter(rv => rv.body).map(rv => ({ kind: 'review', state: rv.state, author: rv.author?.login || 'ghost', body: rv.body, at: rv.submittedAt, url: rv.url })),
     ].sort((a, b) => new Date(a.at) - new Date(b.at)),
     // id resolves the thread; a comment's id is what a reply goes to (REST).
     threads: (pr.reviewThreads?.nodes || []).map(t => ({
       id: t.id, path: t.path, line: t.line, resolved: t.isResolved, outdated: t.isOutdated,
-      comments: (t.comments?.nodes || []).map(c => ({ id: c.databaseId, author: c.author?.login || 'ghost', body: c.body, at: c.createdAt, url: c.url })),
+      comments: (t.comments?.nodes || []).map(c => ({ id: c.databaseId, author: c.author?.login || 'ghost', body: c.body, at: c.createdAt, url: c.url, ref: commentRef('review', c) })),
     })),
     checks: {
       state: rollup?.state || null,
@@ -1037,7 +1047,7 @@ async function getIssue(owner, repo, number) {
   return {
     kind: 'issue', repo: data.repository.nameWithOwner, number: issue.number, title: issue.title, url: issue.url,
     state: issue.state, stateReason: issue.stateReason, body: issue.body || '', author: issue.author?.login || 'ghost', createdAt: issue.createdAt,
-    comments: (issue.comments?.nodes || []).map(c => ({ kind: 'comment', author: c.author?.login || 'ghost', body: c.body, at: c.createdAt, url: c.url })),
+    comments: (issue.comments?.nodes || []).map(c => ({ kind: 'comment', author: c.author?.login || 'ghost', body: c.body, at: c.createdAt, url: c.url, ref: commentRef('issue', c) })),
   };
 }
 
@@ -1543,6 +1553,7 @@ async function getPullRequestFiles(owner, repo, number) {
 
 /** Line comments on a PR, oldest first, for the review view. */
 async function getReviewComments(owner, repo, number) {
+  const me = await ghLogin().catch(() => null);
   const comments = [];
   for (let page = 1; page <= 20; page++) {
     const batch = await rest('GET', `/repos/${owner}/${repo}/pulls/${number}/comments?per_page=100&page=${page}`);
@@ -1550,7 +1561,10 @@ async function getReviewComments(owner, repo, number) {
       comments.push({
         id: c.id, inReplyTo: c.in_reply_to_id || null,
         path: c.path, side: c.side || 'RIGHT', line: c.line ?? null, originalLine: c.original_line ?? null,
+        startLine: c.start_line ?? null, startSide: c.start_side || null,
         body: c.body || '', author: c.user?.login || 'ghost', at: c.created_at, url: c.html_url,
+        // GitHub lets you edit and delete your own (this list does not say more).
+        ref: c.user?.login && c.user.login === me ? { type: 'review', id: c.id, canEdit: true, canDelete: true } : null,
       });
     }
     if (batch.length < 100) break;
@@ -1559,12 +1573,17 @@ async function getReviewComments(owner, repo, number) {
 }
 
 /** A comment on one line of the diff: side RIGHT for new and context lines, LEFT for removed ones. */
-async function createReviewComment(owner, repo, number, { body, path: filePath, line, side, commitId }) {
+async function createReviewComment(owner, repo, number, { body, path: filePath, line, side, startLine = null, startSide = null, commitId }) {
   const text = String(body || '').trim();
   if (!text) throw new Error('A comment needs some text.');
   if (!commitId) throw new Error('The PR\'s head commit is unknown; refresh the files and try again.');
-  const c = await rest('POST', `/repos/${owner}/${repo}/pulls/${number}/comments`,
-    { body: text, commit_id: commitId, path: filePath, line: Number(line), side: side === 'LEFT' ? 'LEFT' : 'RIGHT' });
+  const payload = { body: text, commit_id: commitId, path: filePath, line: Number(line), side: side === 'LEFT' ? 'LEFT' : 'RIGHT' };
+  // Several lines: from startLine to line (GitHub wants them in one hunk).
+  if (startLine !== null && startLine !== undefined && !(Number(startLine) === payload.line && (startSide || payload.side) === payload.side)) {
+    payload.start_line = Number(startLine);
+    payload.start_side = startSide === 'LEFT' ? 'LEFT' : 'RIGHT';
+  }
+  const c = await rest('POST', `/repos/${owner}/${repo}/pulls/${number}/comments`, payload);
   return { ok: true, id: c.id };
 }
 
@@ -1581,6 +1600,28 @@ async function addComment(owner, repo, number, body) {
   if (!text) throw new Error('A comment needs some text.');
   const c = await rest('POST', `/repos/${owner}/${repo}/issues/${number}/comments`, { body: text });
   return { ok: true, id: c.id };
+}
+
+const COMMENT_PATHS = { issue: 'issues/comments', review: 'pulls/comments' };
+
+function commentPath(owner, repo, ref) {
+  const kind = COMMENT_PATHS[ref?.type];
+  const id = Number(ref?.id);
+  if (!kind || !Number.isInteger(id) || id <= 0) throw new Error('This comment has no id; refresh and try again.');
+  return `/repos/${owner}/${repo}/${kind}/${id}`;
+}
+
+/** A comment's new text: a conversation comment (type issue) or one on a line (type review). */
+async function updateComment(owner, repo, ref, body) {
+  const text = String(body || '').trim();
+  if (!text) throw new Error('A comment needs some text; delete it instead.');
+  await rest('PATCH', commentPath(owner, repo, ref), { body: text });
+  return { ok: true };
+}
+
+async function deleteComment(owner, repo, ref) {
+  await rest('DELETE', commentPath(owner, repo, ref));
+  return { ok: true };
 }
 
 async function setThreadResolved(threadId, resolved) {
@@ -1724,5 +1765,5 @@ module.exports = {
   phasesFrom, shapeFieldValues, shapeProjectValues, phaseFieldsFor, issueFieldsOf, setIssueField, seedPhaseField, setIssueClosed, renameIssue, createTodo, updatePlan, setIssueMilestone,
   milestonePlanFromTable, seedMilestones, cloneRepo,
   releaseModel, parseReleaseTargets, resolveRelease, getReleaseStatus, markReviewed, graphql,
-  reviewCandidates, getReviewCandidates, setReviewRequest, ghToken,
+  reviewCandidates, getReviewCandidates, setReviewRequest, ghToken, updateComment, deleteComment, commentRef,
 };

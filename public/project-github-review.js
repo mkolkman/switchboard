@@ -232,13 +232,24 @@ function githubThreads(review, filePath) {
 const threadKey = (side, line) => `${side}:${line}`;
 
 function githubCommentHtml(c) {
-  return `<div class="gh-rc"><div class="gh-rc-h"><span class="gh-who">${escapeHtml(c.author)}</span><span class="ws-flex"></span><a class="gh-muted" href="${escapeHtml(c.url)}">${escapeHtml(githubAgo(c.at))}</a></div><div class="gh-md">${githubMarkdown(c.body)}</div></div>`;
+  // A comment on several lines says which; the thread sits under the last.
+  const lines = !c.inReplyTo && c.startLine && c.line && c.startLine !== c.line ? `<span class="gh-muted">lines ${c.startLine}–${c.line}</span>` : '';
+  return `<div class="gh-rc"><div class="gh-rc-h"><span class="gh-who">${escapeHtml(c.author)}</span>${lines}<span class="ws-flex"></span>${githubCommentActionsHtml(c)}<a class="gh-muted" href="${escapeHtml(c.url)}">${escapeHtml(githubAgo(c.at))}</a></div>${githubCommentBodyHtml(c)}</div>`;
+}
+
+/** The lines a new comment is on, first to last: { startSide, startLine, side, line }, or null for a reply. */
+function githubComposerRange(c) {
+  if (!c || c.replyTo) return null;
+  return c.startLine ? { startSide: c.startSide, startLine: c.startLine, side: c.side, line: c.line } : { startSide: c.side, startLine: c.line, side: c.side, line: c.line };
 }
 
 function githubComposerHtml(review) {
   const c = review.composer;
+  const range = githubComposerRange(c);
+  const where = range && (range.startLine !== range.line || range.startSide !== range.side) ? `lines ${range.startLine}–${range.line}` : `line ${c.line}`;
   return `<div class="gh-composer">
-    <textarea class="ws-input gh-composer-input" rows="3" placeholder="${c.replyTo ? 'Reply…' : `Comment on line ${c.line}…`}">${escapeHtml(c.draft || '')}</textarea>
+    <textarea class="ws-input gh-composer-input" rows="3" placeholder="${c.replyTo ? 'Reply…' : `Comment on ${where}…`}">${escapeHtml(c.draft || '')}</textarea>
+    ${c.replyTo ? '' : '<div class="gh-muted gh-composer-hint">Drag over the + buttons, or shift-click one, to comment on several lines</div>'}
     ${c.error ? `<div class="gh-error gh-composer-error">${escapeHtml(c.error)}</div>` : ''}
     <div class="gh-composer-acts"><span class="gh-muted">Markdown · ⌘↵ to post · posted to GitHub right away</span><span class="ws-flex"></span>
       <button type="button" class="ws-ghost ws-ghost--sm" data-act="cancel-comment">Cancel</button>
@@ -250,6 +261,18 @@ function githubThreadHtml(review, thread) {
   const replying = review.composer?.replyTo === thread.root.id;
   return `<div class="gh-thread-inline" data-url="${escapeHtml(thread.root.url || '')}">${githubCommentHtml(thread.root)}${thread.replies.map(githubCommentHtml).join('')}
     ${replying ? githubComposerHtml(review) : `<button type="button" class="ws-ghost ws-ghost--sm gh-reply-btn" data-reply="${thread.root.id}">Reply</button>`}</div>`;
+}
+
+/** The rows to highlight: the open composer's lines, or the drag in progress; { from, to } row indexes. */
+function githubDiffSelection(review, file, rows) {
+  const span = review.drag && review.drag.path === file.path ? review.drag
+    : review.composer && !review.composer.replyTo && review.composer.path === file.path ? githubComposerRange(review.composer) : null;
+  if (!span) return null;
+  const at = (side, line) => rows.findIndex(r => (side === 'LEFT' ? r.kind === 'remove' && r.oldNo === line : r.kind !== 'remove' && r.kind !== 'hunk' && r.kind !== 'meta' && r.newNo === line));
+  const a = at(span.startSide, span.startLine);
+  const b = at(span.side, span.line);
+  if (a < 0 || b < 0) return null;
+  return { from: Math.min(a, b), to: Math.max(a, b) };
 }
 
 /**
@@ -272,8 +295,13 @@ function githubDiffHtml(review, file, whole = null) {
   const placed = new Set();
   const stepLines = githubReviewStepLines(review, file.path);
   const composer = review.composer && !review.composer.replyTo && review.composer.path === file.path ? review.composer : null;
+  // The rows a new comment covers (or a drag is over), by their place in this view.
+  const rowIndex = new Map();
+  const selection = githubDiffSelection(review, file, rows);
   let html = '';
+  let hunk = 0; // GitHub takes a comment on several lines only within one hunk
   rows.forEach((r, i) => {
+    if (r.kind === 'hunk') hunk++;
     const sign = r.kind === 'add' ? '+' : r.kind === 'remove' ? '-' : r.kind === 'context' ? ' ' : '';
     const code = r.kind === 'hunk' || r.kind === 'meta'
       ? escapeHtml(r.text)
@@ -283,7 +311,9 @@ function githubDiffHtml(review, file, whole = null) {
     const line = r.kind === 'remove' ? r.oldNo : r.newNo;
     const commentable = (r.kind === 'add' || r.kind === 'remove' || r.kind === 'context') && !!line;
     const inStep = stepLines && r.kind !== 'remove' && r.newNo >= stepLines.start && r.newNo <= stepLines.end;
-    html += `<div class="gh-diff-row ${r.kind}${r.filler ? ' filler' : ''}${inStep ? ' gh-step-line' : ''}">`
+    if (commentable) rowIndex.set(threadKey(side, line), i);
+    const selected = commentable && selection && i >= selection.from && i <= selection.to;
+    html += `<div class="gh-diff-row ${r.kind}${r.filler ? ' filler' : ''}${inStep ? ' gh-step-line' : ''}${selected ? ' gh-diff-row--selected' : ''}"${commentable ? ` data-side="${side}" data-line="${line}" data-row="${i}" data-hunk="${hunk}"` : ''}>`
       + `<span class="gh-ln">${r.oldNo ?? ''}</span><span class="gh-ln">${r.newNo ?? ''}</span>`
       + `<span class="gh-code">${code || ' '}</span>`
       + (commentable ? `<button type="button" class="gh-add-comment" data-side="${side}" data-line="${line}" title="Comment on this line">+</button>` : '')
@@ -465,11 +495,62 @@ function bindGithubReviewComments(project, review, file, body, refocus) {
     paintGithubReview(project);
     body.querySelector('.gh-composer-input')?.focus();
   };
+  // One line on a click; several by dragging from one + to another, or by
+  // shift-clicking a second line while a comment on this file is open.
+  const rowOf = (el) => el?.closest?.('.gh-diff-row[data-row]');
+  const spot = (row) => ({ side: row.dataset.side, line: Number(row.dataset.line), row: Number(row.dataset.row) });
+  const ordered = (a, b) => (a.row <= b.row ? [a, b] : [b, a]);
+  const openRange = (a, b) => {
+    const [first, last] = ordered(a, b);
+    const draft = review.composer && !review.composer.replyTo && review.composer.path === file.path ? review.composer.draft : '';
+    openComposer(first.row === last.row
+      ? { side: last.side, line: last.line, draft }
+      : { startSide: first.side, startLine: first.line, side: last.side, line: last.line, draft });
+  };
   body.querySelectorAll('.gh-add-comment').forEach(btn => {
-    btn.onclick = () => openComposer({ side: btn.dataset.side, line: Number(btn.dataset.line) });
+    btn.onmousedown = (e) => {
+      if (e.button !== 0 || e.shiftKey) return;
+      e.preventDefault();
+      const start = spot(rowOf(btn));
+      let end = start;
+      const diff = body.querySelector('.gh-review-diff');
+      const paintDrag = () => {
+        const [a, b] = ordered(start, end);
+        diff.querySelectorAll('.gh-diff-row[data-row]').forEach(r => {
+          const i = Number(r.dataset.row);
+          r.classList.toggle('gh-diff-row--selected', i >= a.row && i <= b.row);
+        });
+      };
+      const hunk = rowOf(btn).dataset.hunk;
+      const over = (ev) => { const row = rowOf(ev.target); if (row && row.dataset.hunk === hunk) { end = spot(row); paintDrag(); } };
+      const up = () => {
+        diff.removeEventListener('mouseover', over);
+        document.removeEventListener('mouseup', up);
+        openRange(start, end);
+      };
+      paintDrag();
+      diff.addEventListener('mouseover', over);
+      document.addEventListener('mouseup', up);
+    };
+    btn.onclick = (e) => {
+      const here = spot(rowOf(btn));
+      const c = review.composer;
+      if (e.shiftKey && c && !c.replyTo && c.path === file.path) {
+        const anchor = rowOf(body.querySelector(`.gh-diff-row[data-side="${c.startSide || c.side}"][data-line="${c.startLine || c.line}"]`));
+        if (anchor && anchor.dataset.hunk === rowOf(btn).dataset.hunk) { openRange(spot(anchor), here); return; }
+      }
+      // A plain click is handled by mousedown and mouseup (a drag of one line).
+      if (e.detail === 0 || e.shiftKey) openRange(here, here);
+    };
   });
   body.querySelectorAll('[data-reply]').forEach(btn => {
     btn.onclick = () => openComposer({ replyTo: Number(btn.dataset.reply) });
+  });
+  bindGithubCommentEdits(body, {
+    comments: review.comments || [],
+    target: githubTarget(review.prKey),
+    repaint: () => paintGithubReview(project),
+    reload: () => reloadGithubReviewComments(project),
   });
   const input = body.querySelector('.gh-composer-input');
   if (!input || !review.composer) return;
@@ -489,7 +570,7 @@ function bindGithubReviewComments(project, review, file, body, refocus) {
     const target = githubTarget(review.prKey);
     const result = c.replyTo
       ? await window.api.replyGithubReviewComment(target, c.replyTo, c.draft)
-      : await window.api.createGithubReviewComment(target, { body: c.draft, path: c.path, line: c.line, side: c.side, commitId: review.headSha });
+      : await window.api.createGithubReviewComment(target, { body: c.draft, path: c.path, line: c.line, side: c.side, startLine: c.startLine || null, startSide: c.startSide || null, commitId: review.headSha });
     if (result?.error) { c.sending = false; c.error = result.error; paintGithubReview(project); return; }
     review.composer = null;
     await reloadGithubReviewComments(project);
