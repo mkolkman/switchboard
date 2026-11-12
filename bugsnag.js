@@ -100,18 +100,29 @@ async function getConfig() {
   return { hasToken: !!(await readToken()), service: TOKEN_SERVICE, account: ACCOUNT };
 }
 
+// Errors marked fixed or ignored in Bugsnag are dealt with: they are left out.
+// A fixed error that comes back is reopened by Bugsnag, so it shows again.
+const SETTLED_STATUSES = new Set(['fixed', 'ignored']);
+
+/** Whether an error still needs looking at, by its Bugsnag status. */
+function isOpenError(e) {
+  return !SETTLED_STATUSES.has(String(e?.status || '').toLowerCase());
+}
+
 /**
  * A production project's errors that had events between `since` and `until`
- * (ISO; until may be null for now), most events first:
+ * (ISO; until may be null for now), most events first, without the ones
+ * marked fixed or ignored:
  * [{ id, errorClass, message, context, file, events, users, firstSeen, lastSeen, severity, status, url, project }].
  */
 function errorsBetween(slug, since, until = null, { force = false } = {}) {
   return cached(`errors|${slug}|${since}|${until}`, async () => {
     const p = await project(slug);
-    const params = [['per_page', '30'], ['sort', 'events'], ...filter('app.release_stage', 'production'), ...filter('event.since', since)];
+    // More than are shown, so leaving out the settled ones still leaves 30.
+    const params = [['per_page', '60'], ['sort', 'events'], ...filter('app.release_stage', 'production'), ...filter('event.since', since)];
     if (until) params.push(...filter('event.before', until));
     const list = await api(`/projects/${p.id}/errors`, params);
-    return (list || []).map(e => ({
+    return (list || []).filter(isOpenError).slice(0, 30).map(e => ({
       id: e.id,
       errorClass: e.error_class || '',
       message: e.message || '',
@@ -150,4 +161,4 @@ function sessionToolsNote() {
     + 'Only production. Never print the token.';
 }
 
-module.exports = { TOKEN_SERVICE, ACCOUNT, getConfig, errorsBetween, eventTrend, sessionToolsNote };
+module.exports = { TOKEN_SERVICE, ACCOUNT, getConfig, errorsBetween, isOpenError, eventTrend, sessionToolsNote };
