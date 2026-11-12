@@ -1724,5 +1724,5 @@ module.exports = {
   phasesFrom, shapeFieldValues, shapeProjectValues, phaseFieldsFor, issueFieldsOf, setIssueField, seedPhaseField, setIssueClosed, renameIssue, createTodo, updatePlan, setIssueMilestone,
   milestonePlanFromTable, seedMilestones, cloneRepo,
   releaseModel, parseReleaseTargets, resolveRelease, getReleaseStatus, markReviewed, graphql,
-  reviewCandidates, getReviewCandidates, setReviewRequest,
+  reviewCandidates, getReviewCandidates, setReviewRequest, ghToken,
 };

@@ -47,7 +47,9 @@ const { listProjectDirectory, readProjectFile, readPreviewFile, openFileExternal
 const { manageProjectEntry } = require('./file-management');
 const { resolveTerminalFiles } = require('./terminal-file-links');
 const { PREVIEW_SCHEME, PREVIEW_SCHEMES, handlePreviewAssetRequest } = require('./preview-assets');
-protocol.registerSchemesAsPrivileged(PREVIEW_SCHEMES);
+const { GITHUB_ASSET_SCHEME, GITHUB_ASSET_SCHEMES, createGithubAssetHandler } = require('./github-assets');
+// One call for every scheme: a second call would replace the first.
+protocol.registerSchemesAsPrivileged([...PREVIEW_SCHEMES, ...GITHUB_ASSET_SCHEMES]);
 const { createTaskManager } = require('./task-manager');
 const { lastAssistantMessage, currentActivity } = require('./session-preview');
 const { createPreviewWatcher } = require('./preview-urls');
@@ -2962,6 +2964,7 @@ function startScheduleTicker() {
 
   app.whenReady().then(async () => {
     protocol.handle(PREVIEW_SCHEME, handlePreviewAssetRequest);
+    protocol.handle(GITHUB_ASSET_SCHEME, createGithubAssetHandler(() => githubTracker.ghToken()));
     buildMenu();
 
     // Dev runs (electron .) register the Electron binary; only the packaged app

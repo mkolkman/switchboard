@@ -7589,6 +7589,11 @@ button.gh-srow-line { width: 100%; padding: 0; border: 0; background: none; font
 .gh-md table { border-collapse: collapse; font-size: 11.5px; display: block; overflow-x: auto; }
 .gh-md th, .gh-md td { border: 1px solid rgba(255,255,255,0.08); padding: 3px 7px; }
 .gh-md blockquote { margin: 6px 0; padding-left: 10px; border-left: 3px solid rgba(255,255,255,0.12); color: #9a9ab0; }
+.gh-md img { max-width: 100%; height: auto; border-radius: 4px; vertical-align: middle; }
+.gh-md details { margin: 6px 0; }
+.gh-md summary { cursor: pointer; color: #d4d4e6; }
+.gh-md input[type="checkbox"] { margin: 0 6px 0 -16px; vertical-align: middle; }
+.gh-md li:has(> input[type="checkbox"]) { list-style: none; }
 
 .gh-comment { padding: 8px 0; }
 .gh-comment + .gh-comment { border-top: 1px solid rgba(255,255,255,0.04); }
@@ -7856,6 +7861,8 @@ button.gh-srow-line { width: 100%; padding: 0; border: 0; background: none; font
 .hsv-thread-kind { font-weight: 700; color: #c0c0d8; }
 .hsv-thread-from { color: #8a8aa0; }
 .hsv-thread-text { font-size: 13px; line-height: 1.55; color: #c8c8dc; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A formatted email: its own look, on a light page in a sandboxed frame. */
+.hsv-email { display: block; width: 100%; height: 120px; border: 0; border-radius: 6px; background: #fff; }
 .hsv-attachments { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-size: 11.5px; color: #8a8aa0; }
 .hsv-att {
   display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 2px 8px; border-radius: 6px; cursor: pointer;

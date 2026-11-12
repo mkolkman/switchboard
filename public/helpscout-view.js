@@ -471,6 +471,31 @@ function helpscoutIsImage(a) {
   return /^image\/(?!hei[cf])/i.test(a.mimeType || '') || /\.(png|jpe?g|gif|webp|bmp)$/i.test(a.name || '');
 }
 
+// A formatted email is drawn in a frame that may not run anything; its own
+// page is read (same origin, no scripts) to size the frame to the email.
+const helpscoutEmailHeights = new Map(); // thread id → height, so a repaint does not jump
+
+function fitHelpscoutEmails(root) {
+  for (const frame of root.querySelectorAll('iframe.hsv-email')) {
+    const fit = () => {
+      const doc = frame.contentDocument;
+      if (!doc?.documentElement) return;
+      const h = Math.min(Math.max(doc.documentElement.scrollHeight, 40), 4000);
+      // The conversation opens at its newest message: keep it there as emails above it grow.
+      const scroller = frame.closest('.hsv-body');
+      const atEnd = scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 4;
+      frame.style.height = `${h}px`;
+      if (atEnd) scroller.scrollTop = scroller.scrollHeight;
+      helpscoutEmailHeights.set(Number(frame.dataset.thread), h);
+    };
+    frame.addEventListener('load', () => {
+      fit();
+      // Images without a size push the email down as they come in.
+      frame.contentDocument?.querySelectorAll('img').forEach(img => { if (!img.complete) img.addEventListener('load', fit, { once: true }); });
+    });
+  }
+}
+
 function helpscoutThread(t) {
   if (t.type === 'lineitem') return `<div class="hsv-lineitem">${escapeHtml(t.action || '')} · ${escapeHtml(formatDate(new Date(t.createdAt)))}</div>`;
   const label = t.draft ? 'Draft reply' : t.byClaude ? 'Note by Claude' : HELPSCOUT_THREAD_LABELS[t.type] || t.type;
@@ -478,7 +503,9 @@ function helpscoutThread(t) {
   return `<div class="hsv-thread hsv-thread--${kind}">
       <div class="hsv-thread-h"><span class="hsv-thread-kind">${escapeHtml(label)}</span><span class="hsv-thread-from" title="${hsvAttr(t.fromEmail)}">${escapeHtml(t.from)}</span>
         <span class="ws-flex"></span><span class="gh-muted">${t.createdAt ? escapeHtml(formatDate(new Date(t.createdAt))) : ''}</span></div>
-      <div class="hsv-thread-text">${helpscoutLinkify(t.text)}</div>
+      ${t.html && isRichEmailHtml(t.html)
+        ? `<iframe class="hsv-email" data-thread="${t.id}" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" style="height:${helpscoutEmailHeights.get(t.id) || 120}px" srcdoc="${hsvAttr(emailFrameDocument(t.html))}" title="${hsvAttr(`Email from ${t.from}`)}"></iframe>`
+        : `<div class="hsv-thread-text">${helpscoutLinkify(t.text)}</div>`}
       ${t.attachments.length ? `<div class="hsv-attachments">${t.attachments.map(a => `<button type="button" class="hsv-att" data-att="${a.id}" title="${hsvAttr(helpscoutIsImage(a) ? 'Show the image' : 'Open in its app')}">${PICONS.file(11)}<span>${escapeHtml(a.name)}</span></button>`).join('')}</div>` : ''}
     </div>`;
 }
@@ -562,6 +589,7 @@ function renderHelpscoutViewMain() {
   const body = helpscoutViewer.querySelector('.hsv-body');
   body.scrollTop = s.scrolledTo === c.id ? scroll : body.scrollHeight;
   s.scrolledTo = c.id;
+  fitHelpscoutEmails(helpscoutViewer);
   bindHelpscoutViewMain(c, draft);
 }
 

@@ -100,6 +100,8 @@ function shapeThread(t) {
     byCustomer: by.type === 'customer',
     createdAt: t.createdAt,
     text,
+    // The email as sent: the tab draws a formatted one as it looks (images, tables).
+    html: t.body || '',
     // A note the skill or this tab wrote for Claude: the label opens it.
     byClaude: t.type === 'note' && text.startsWith(CLAUDE_NOTE_LABEL),
     to: t.to || [],

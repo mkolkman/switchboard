@@ -799,22 +799,25 @@ function scheduleGithubPoll(project, delay) {
 
 // Markdown from GitHub is untrusted: raw HTML in it is shown as text, never
 // rendered, and links only ever open in the browser (see the click handlers).
-// Escaping the source up front would double-escape code spans ("&lt;sub&gt;"),
-// so marked escapes code itself and its html hook escapes the rest.
+// HTML in the text (an <img> GitHub puts in for a pasted screenshot, a
+// <details>) is drawn like GitHub does, then cleaned to an allowlist
+// (html-sanitize.js). Images attached on GitHub load through main, which
+// fetches them with your GitHub login (github-assets.js).
 let githubMarkedRenderer = null;
+
+function githubMarkedSetup() {
+  if (githubMarkedRenderer || !window.marked) return;
+  githubMarkedRenderer = new window.marked.Renderer();
+  const link = githubMarkedRenderer.link.bind(githubMarkedRenderer);
+  githubMarkedRenderer.link = (token) => (/^\s*(javascript|data|vbscript):/i.test(token.href || '') ? escapeHtml(token.text || '') : link(token));
+}
+
 function githubMarkdown(text) {
   const src = String(text || '').replace(/<!--[\s\S]*?-->/g, '').trim();
   if (!src) return '<p class="gh-muted">No description.</p>';
   if (!window.marked) return `<pre>${escapeHtml(src)}</pre>`;
-  if (!githubMarkedRenderer) {
-    githubMarkedRenderer = new window.marked.Renderer();
-    githubMarkedRenderer.html = (token) => escapeHtml(typeof token === 'string' ? token : token.text || token.raw || '');
-    const link = githubMarkedRenderer.link.bind(githubMarkedRenderer);
-    githubMarkedRenderer.link = (token) => (/^\s*(javascript|data|vbscript):/i.test(token.href || '') ? escapeHtml(token.text || '') : link(token));
-    const image = githubMarkedRenderer.image.bind(githubMarkedRenderer);
-    githubMarkedRenderer.image = (token) => (/^https:\/\//i.test(token.href || '') ? image(token) : escapeHtml(token.text || ''));
-  }
-  return window.marked.parse(src, { renderer: githubMarkedRenderer });
+  githubMarkedSetup();
+  return sanitizeGithubHtml(window.marked.parse(src, { renderer: githubMarkedRenderer }));
 }
 
 /**
@@ -825,14 +828,14 @@ function githubMarkdown(text) {
 function githubFirstParagraph(text) {
   const src = String(text || '').replace(/<!--[\s\S]*?-->/g, '').trim();
   if (!src || !window.marked?.lexer) return null;
-  githubMarkdown('');
+  githubMarkedSetup();
   const tokens = window.marked.lexer(src);
   const blocks = tokens.filter(t => t.type !== 'space');
   const first = blocks.find(t => t.type === 'paragraph') || blocks[0];
   if (!first || blocks.length < 2) return null;
   const part = [first];
   part.links = tokens.links;
-  return window.marked.parser(part, { renderer: githubMarkedRenderer });
+  return sanitizeGithubHtml(window.marked.parser(part, { renderer: githubMarkedRenderer }));
 }
 
 function githubDescriptionHtml(detail, state) {
