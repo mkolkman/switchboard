@@ -8343,3 +8343,4 @@ button.gh-srow-line { width: 100%; padding: 0; border: 0; background: none; font
 .hsv-new-count { margin-left: 6px; font-size: 10px; font-weight: 600; color: #e0a050; }
 .ghv-row.hsv-row--new { box-shadow: inset 2px 0 0 #e0a050; }
 .ghv-row.hsv-row--new .ghv-row-title { color: #ececf6; font-weight: 600; }
+.gh-close-pr:hover:not(:disabled) { color: #f0777a; }

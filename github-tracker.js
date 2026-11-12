@@ -1755,13 +1755,26 @@ async function getMyPullRequests() {
 }
 
 /** Run a GitHub call for the renderer; errors become { error } like the rest of IPC. */
+/** Close a PR without merging it; its branch stays. */
+async function closePullRequest(owner, repo, number) {
+  const data = await graphql(`query($owner: String!, $repo: String!, $number: Int!) {
+    repository(owner: $owner, name: $repo) { pullRequest(number: $number) { id state } }
+  }`, { owner, repo, number });
+  const pr = data?.repository?.pullRequest;
+  if (!pr) throw new Error(`${owner}/${repo}#${number} was not found.`);
+  if (pr.state !== 'OPEN') throw new Error('This PR is no longer open.');
+  await graphql('mutation($id: ID!) { closePullRequest(input: { pullRequestId: $id }) { pullRequest { state } } }', { id: pr.id });
+  cache.clear();
+  return { ok: true };
+}
+
 function asResult(promise) {
   return promise.then(v => (v && v.ok !== undefined ? v : { ok: true, ...v })).catch(err => ({ error: err.message || String(err) }));
 }
 
 module.exports = {
   parseRef, formatRef, linkedIssueRefs, itemStatus, summarize, shapeIssue, getTracker, ITEM_STATUSES,
-  humanReview, isIgnoredReviewer, getMyPullRequests, getPullRequest, pullRequestForBranch, getRefStates, getPrSummaries, setAutoMerge, getFileContent, getPullRequestFiles, getReviewComments, createReviewComment, replyToReviewComment, addComment, setThreadResolved, getIssue, setMergeQueue, setPrType, submitReview, rerunChecks, checksSummary, planPrTypeLabels, mergePullRequest, asResult, withoutQueueStatus,
+  humanReview, isIgnoredReviewer, getMyPullRequests, getPullRequest, pullRequestForBranch, getRefStates, getPrSummaries, setAutoMerge, getFileContent, getPullRequestFiles, getReviewComments, createReviewComment, replyToReviewComment, addComment, setThreadResolved, getIssue, setMergeQueue, setPrType, submitReview, rerunChecks, checksSummary, planPrTypeLabels, mergePullRequest, closePullRequest, asResult, withoutQueueStatus,
   phasesFrom, shapeFieldValues, shapeProjectValues, phaseFieldsFor, issueFieldsOf, setIssueField, seedPhaseField, setIssueClosed, renameIssue, createTodo, updatePlan, setIssueMilestone,
   milestonePlanFromTable, seedMilestones, cloneRepo,
   releaseModel, parseReleaseTargets, resolveRelease, getReleaseStatus, markReviewed, graphql,

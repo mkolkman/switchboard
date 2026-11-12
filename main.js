@@ -862,6 +862,7 @@ ipcMain.handle('github-file-content', (_e, t, filePath, ref) => githubTracker.as
 ipcMain.handle('github-merge', (_e, t, opts) => githubTracker.asResult(githubTracker.mergePullRequest(...ghTarget(t), {
   method: String(opts?.method || ''), expectedHeadOid: String(opts?.expectedHeadOid || ''),
 })));
+ipcMain.handle('github-close-pr', (_e, t) => githubTracker.asResult(githubTracker.closePullRequest(...ghTarget(t))));
 // --- IPC: the Mac's sleep switch (sleep-control.js), the sidebar toolbar's button ---
 // Which session asks for access: macOS dialogs and 1Password (access-watch.js).
 // Dev runs are Electron to macOS, so its dialogs name Electron.

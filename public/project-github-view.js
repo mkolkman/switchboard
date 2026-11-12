@@ -1050,6 +1050,7 @@ function githubMergeButtons(pr, state) {
   return `<div class="gh-merge-row">
       ${githubQueueStateHtml(pr)}
       <div class="gh-merge-acts">
+      <button type="button" class="ws-ghost ws-ghost--sm gh-close-pr" id="gh-close-pr" ${state.busy ? 'disabled' : ''} title="Close this PR without merging it">${state.busy === 'close' ? 'Closing…' : 'Close PR'}</button>
       ${githubAutoMergeHtml(pr, state, method, can)}
       <div class="gh-merge-btns">
         <button type="button" class="ws-btn ws-btn--sm ws-btn--primary gh-merge-btn" id="gh-merge" ${can ? '' : 'disabled'} title="${can ? `${MERGE_LABELS[method]} into ${escapeHtml(pr.baseRef)}` : escapeHtml(text)}">${state.busy === 'merge' ? 'Merging…' : MERGE_LABELS[method] || 'Merge'}</button>
@@ -1710,6 +1711,7 @@ function paintGithubPanel(project, { resetScroll = false } = {}) {
       <div class="gh-pr-title">${pill ? `<span class="gh-pill gh-pill--${pill}">${pillText}</span>` : ''}${escapeHtml(title || '')}</div>
       ${loading ? '<span class="git-loading-dot" title="Refreshing"></span>' : ''}
       <button type="button" class="ws-ghost" id="gh-panel-refresh" title="Fetch the latest from GitHub">${PICONS.refresh(12)}</button>
+      ${url ? `<button type="button" class="ws-ghost" id="gh-panel-copy" title="Copy the link">${PICONS.link(12)}</button>` : ''}
       ${url ? `<button type="button" class="ws-ghost" id="gh-panel-open" title="Open on GitHub">GitHub ↗</button>` : ''}
       <button type="button" class="ws-ghost" id="gh-panel-close" title="Close the panel">${PICONS.x(12)}</button>
     </div>
@@ -1725,6 +1727,15 @@ function paintGithubPanel(project, { resetScroll = false } = {}) {
   panel.querySelector('#gh-panel-refresh').onclick = () => loadGithubDetail(project);
   const openBtn = panel.querySelector('#gh-panel-open');
   if (openBtn) openBtn.onclick = () => window.api.openExternal(url);
+  const copyBtn = panel.querySelector('#gh-panel-copy');
+  if (copyBtn) {
+    copyBtn.onclick = async () => {
+      await window.api.writeClipboard(url);
+      copyBtn.innerHTML = PICONS.check(12);
+      copyBtn.title = 'Copied';
+      setTimeout(() => { if (copyBtn.isConnected) { copyBtn.innerHTML = PICONS.link(12); copyBtn.title = 'Copy the link'; } }, 1200);
+    };
+  }
   panel.querySelectorAll('.gh-ptab').forEach(tab => {
     tab.onclick = () => {
       state.selection = { ...state.selection, view: tab.dataset.view };
@@ -1989,6 +2000,20 @@ function bindGithubPrActions(project, panel, pr) {
   if (autoOn) autoOn.onclick = () => setAutoMerge(true);
   const autoOff = panel.querySelector('#gh-automerge-off');
   if (autoOff) autoOff.onclick = () => setAutoMerge(false);
+  const closeBtn = panel.querySelector('#gh-close-pr');
+  if (closeBtn) {
+    closeBtn.onclick = async () => {
+      if (!confirm(`Close this PR without merging?\n\n${pr.repo}#${pr.number}: ${pr.title}`)) return;
+      state.busy = 'close';
+      paintGithubPanel(project);
+      const result = await window.api.closeGithubPullRequest(target);
+      state.busy = null;
+      state.notice = result?.error ? { kind: 'bad', text: result.error } : { kind: 'ok', text: 'Closed.' };
+      await loadGithubDetail(project, { quiet: true });
+      for (const ref of project.githubRefs || []) loadGithubTracker(project, ref, { force: true });
+      paintGithubPanel(project);
+    };
+  }
   const mergeBtn = panel.querySelector('#gh-merge');
   if (mergeBtn) {
     mergeBtn.onclick = async () => {
