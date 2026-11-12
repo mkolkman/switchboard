@@ -91,6 +91,12 @@ function parsePs(text) {
   return table;
 }
 
+/** Whether a process has started another one (in a parsePs table). */
+function hasChild(table, pid) {
+  for (const row of table.values()) if (row.ppid === pid) return true;
+  return false;
+}
+
 /**
  * Who a process belongs to, up its process tree: the session whose `claude`
  * it runs under (sessionId), whether it runs under Switchboard at all, and
@@ -353,6 +359,15 @@ class AccessWatch {
       if (seen.skip) continue;
       if (seen.reported) {
         if (kind === 'ssh' && await sshDone(key, seen)) seen.skip = true;
+        if (kind === 'op') {
+          // `op run -- cmd` lives as long as its command: once that started, 1Password said yes.
+          table = table || await psTable();
+          if (hasChild(table, pid)) {
+            seen.skip = true;
+            this.log.info?.(`[access] ${key} started its command after ${now - seen.reportedAt} ms`);
+            this.answer(key, 'done');
+          }
+        }
         continue;
       }
       table = table || await psTable();
@@ -360,6 +375,8 @@ class AccessWatch {
       // Not Switchboard's: an `op` or `ssh` in a terminal of its own, or the
       // 1Password CLI's own background process, never waiting.
       if (!underApp || (kind === 'op' && /(?:^|\/)op daemon\b/.test(command))) { seen.skip = true; continue; }
+      // An `op run` already running its command was let through without waiting.
+      if (kind === 'op' && hasChild(table, pid)) { seen.skip = true; continue; }
       if (kind === 'op') {
         // Still running a poll later: it waits for 1Password's approval.
         seen.reported = true;

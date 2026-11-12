@@ -200,3 +200,24 @@ test('AccessWatch pollOps: an op under a session waits for 1Password; an ssh onl
   assert.deepEqual([sent.at(-1)[0], sent.at(-1)[1].id], ['access-answer', 'op:711']);
   assert.equal(watch.snapshot().pending.length, 0);
 });
+
+test('AccessWatch pollOps: an op run is done once it starts its command, though it keeps running', async () => {
+  const sent = [];
+  const table = parsePs(`
+  879     1 /Applications/Switchboard.app/Contents/MacOS/Switchboard /x/pty-daemon.js
+  901   879 claude --resume 553fb866-8f1e-495c-82ba-0a7ae210ec0d
+  720   901 op run --account x -- tofu plan
+`);
+  const watch = new AccessWatch({
+    bundleId: 'x', log: {}, send: (channel, payload) => sent.push([channel, payload]),
+    system: { pgrep: async (name) => (name === 'op' ? [720] : []), psTable: async () => table, findDialog: async () => null, listWindows: async () => [] },
+  });
+  await watch.pollOps();
+  await watch.pollOps(); // waits for 1Password
+  assert.deepEqual(sent.map(([c, p]) => [c, p.id]), [['access-request', 'op:720']]);
+  table.set(730, { ppid: 720, command: 'tofu plan' });
+  await watch.pollOps(); // approved: tofu runs under it
+  assert.deepEqual([sent.at(-1)[0], sent.at(-1)[1].id, sent.at(-1)[1].answer], ['access-answer', 'op:720', 'done']);
+  await watch.pollOps();
+  assert.equal(sent.length, 2);
+});
