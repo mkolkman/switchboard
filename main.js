@@ -618,15 +618,26 @@ function buildMenu() {
       submenu: [
         { role: 'toggleDevTools' },
         { type: 'separator' },
-        { role: 'resetZoom' },
-        { role: 'zoomIn' },
-        { role: 'zoomOut' },
+        // Not the zoom roles: they zoom whatever Electron counts as focused,
+        // which can be nothing (or another window) while Switchboard is in front.
+        { label: 'Actual Size', accelerator: 'CommandOrControl+0', click: () => zoomMainWindow(0) },
+        { label: 'Zoom In', accelerator: 'CommandOrControl+Plus', click: () => zoomMainWindow(0.5) },
+        // Cmd+= (no Shift) zooms in too, as in a browser.
+        { label: 'Zoom In', accelerator: 'CommandOrControl+=', click: () => zoomMainWindow(0.5), visible: false, acceleratorWorksWhenHidden: true },
+        { label: 'Zoom Out', accelerator: 'CommandOrControl+-', click: () => zoomMainWindow(-0.5) },
         { type: 'separator' },
         { role: 'togglefullscreen' },
       ],
     },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+/** Zoom the main window by `step` levels, or back to normal with 0. */
+function zoomMainWindow(step) {
+  const wc = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null;
+  if (!wc) return;
+  wc.zoomLevel = step === 0 ? 0 : Math.min(5, Math.max(-5, wc.zoomLevel + step));
 }
 
 // --- Session cache helpers ---
