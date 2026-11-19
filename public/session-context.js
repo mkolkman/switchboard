@@ -229,7 +229,11 @@ function sessionLivePlanIndex() {
 function indexPlanItems(index, project, result) {
   for (const item of result?.items || []) {
     if (item.number && !index.has(`${item.repo}#${item.number}`.toLowerCase())) index.set(`${item.repo}#${item.number}`.toLowerCase(), project);
-    for (const pr of item.pullRequests || []) if (!index.has(`${pr.repo}#${pr.number}`.toLowerCase())) index.set(`${pr.repo}#${pr.number}`.toLowerCase(), project);
+    // As project-maps.js planPullRequests: linked or closing PRs; a mention only in the ticket's repo, without those.
+    const all = item.pullRequests || [];
+    const direct = all.filter(p => p.link !== 'mentions');
+    const work = direct.length ? direct : all.filter(p => String(p.repo).toLowerCase() === String(item.repo).toLowerCase());
+    for (const pr of work) if (!index.has(`${pr.repo}#${pr.number}`.toLowerCase())) index.set(`${pr.repo}#${pr.number}`.toLowerCase(), project);
   }
 }
 

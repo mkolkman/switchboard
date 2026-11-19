@@ -201,6 +201,19 @@ async function openMapsIn(repos) {
 }
 
 /**
+ * The PRs that are a ticket's work, for which plan a PR is in: the ones that
+ * close it or are linked to it. One that only mentions it counts only when
+ * there is none of those and it is in the ticket's own repo: a PR elsewhere
+ * that names the ticket in passing is no work on it.
+ */
+function planPullRequests(item) {
+  const all = item.pullRequests || [];
+  const direct = all.filter(p => p.link !== 'mentions');
+  if (direct.length) return direct;
+  return all.filter(p => String(p.repo).toLowerCase() === String(item.repo).toLowerCase());
+}
+
+/**
  * The GitHub tab's plans: every open map in the repos of its PRs, and per PR
  * (and per ticket) the maps whose tickets it works on: { maps: [plan], plans: { "owner/repo#n"
  * (lower case): [plan] } }. A map lists its tickets in its text rather than
@@ -229,7 +242,7 @@ function getMapPlans({ repos = [], force = false } = {}) {
         for (const item of tracker.items || []) {
           // The ticket itself too, for a session started on the issue.
           if (item.number) add(`${item.repo}#${item.number}`.toLowerCase());
-          for (const pr of item.pullRequests || []) add(`${pr.repo}#${pr.number}`.toLowerCase());
+          for (const pr of planPullRequests(item)) add(`${pr.repo}#${pr.number}`.toLowerCase());
         }
       }
     };
@@ -245,4 +258,4 @@ function asResult(promise) {
   return Promise.resolve(promise).then(v => ({ ok: true, ...v })).catch(err => ({ error: err.message || String(err) }));
 }
 
-module.exports = { init, getMyMaps, getMapPlans, syncMapProjects, planMapSync, assignLinkedSession, projectName, asResult };
+module.exports = { planPullRequests, init, getMyMaps, getMapPlans, syncMapProjects, planMapSync, assignLinkedSession, projectName, asResult };
