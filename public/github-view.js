@@ -216,6 +216,7 @@ function githubViewPlan({ plan, items: rows }, selectedKey, drawRow) {
 function githubViewStack({ stack, items }, selectedKey) {
   const key = githubStackKey(stack);
   const open = !githubViewState.foldedStacks.has(key);
+  const note = githubStackNote(stack);
   const listed = new Map(items.map(i => [i.number, i]));
   const progress = githubStackProgress(stack);
   const done = progress.merged ? `${progress.merged}/${progress.total} merged` : `${progress.total} PRs`;
@@ -229,11 +230,97 @@ function githubViewStack({ stack, items }, selectedKey) {
   }).join('');
   return `<div class="ghv-stack${open ? '' : ' ghv-stack--shut'}">
       <div class="ghv-stack-h" data-stack="${escapeHtml(key)}" title="${escapeHtml(`Stack #${stack.number} in ${stack.repo}: each PR builds on the one below it and lands in ${stack.base} from the bottom up.\nClick to ${open ? 'fold' : 'unfold'}`)}">
-        <span class="ghv-fold${open ? '' : ' shut'}">${PICONS.chevronDown(9)}</span>${GITHUB_STACK_ICON}<span class="ghv-stack-name">Stack #${stack.number}</span><span class="ghv-row-ref">${escapeHtml(githubRepoName(stack.repo))}</span>
-        <span class="ws-flex"></span><span class="ghv-stack-done">${escapeHtml(done)}</span>
+        <span class="ghv-fold${open ? '' : ' shut'}">${PICONS.chevronDown(9)}</span>${GITHUB_STACK_ICON}<span class="ghv-stack-name">${escapeHtml(githubStackName(stack))}</span>${note?.title ? `<span class="ghv-stack-num">#${stack.number}</span>` : ''}<span class="ghv-row-ref">${escapeHtml(githubRepoName(stack.repo))}</span>
+        <span class="ws-flex"></span><button type="button" class="ghv-stack-edit" data-stack-edit="${escapeHtml(key)}" title="${note ? 'Edit' : 'Give'} this stack a title and description (kept in Switchboard)">${PICONS.pencil(10)}</button><span class="ghv-stack-done">${escapeHtml(done)}</span>
         <span class="ghv-stack-bar"><span style="width:${Math.round(100 * progress.merged / Math.max(1, progress.total))}%"></span></span></div>
+      ${open && note?.description ? `<div class="ghv-stack-desc">${escapeHtml(note.description)}</div>` : ''}
       ${open ? `<div class="ghv-stack-chain">${entries}<div class="ghv-stack-base"><span class="ghv-stack-node ghv-stack-node--base"></span><code>${escapeHtml(stack.base)}</code></div></div>` : ''}
     </div>`;
+}
+
+// --- Stack notes: a title and description of your own; GitHub has neither ---
+// Kept in Switchboard's settings (stackNotes), by "owner/repo#stackN"; only you see them.
+
+const STACK_NOTES_SETTING = 'stackNotes';
+const githubStackNotes = { notes: null, loading: false };
+
+function githubStackNote(stack) {
+  if (githubStackNotes.notes === null && !githubStackNotes.loading) loadGithubStackNotes();
+  return githubStackNotes.notes?.[githubStackKey(stack).toLowerCase()] || null;
+}
+
+async function loadGithubStackNotes() {
+  githubStackNotes.loading = true;
+  const saved = await window.api.getSetting(STACK_NOTES_SETTING).catch(() => null);
+  githubStackNotes.notes = saved && typeof saved === 'object' ? saved : {};
+  githubStackNotes.loading = false;
+  repaintGithubStackViews();
+}
+
+/** Ask for a stack's title and description; empty fields take the note away. */
+async function editGithubStackNote(stack) {
+  const note = githubStackNote(stack) || {};
+  const result = await showStackNoteDialog(stack, note);
+  if (!result) return;
+  // Read again first: another window may have saved a note meanwhile.
+  const saved = await window.api.getSetting(STACK_NOTES_SETTING).catch(() => null);
+  const notes = saved && typeof saved === 'object' ? { ...saved } : {};
+  const key = githubStackKey(stack).toLowerCase();
+  if (result.title || result.description) notes[key] = { title: result.title, description: result.description };
+  else delete notes[key];
+  await window.api.setSetting(STACK_NOTES_SETTING, notes);
+  githubStackNotes.notes = notes;
+  repaintGithubStackViews();
+}
+
+function showStackNoteDialog(stack, note) {
+  return new Promise(resolve => {
+    const overlay = document.createElement('div');
+    overlay.className = 'add-project-overlay';
+    const dialog = document.createElement('div');
+    dialog.className = 'add-project-dialog ws-prompt stack-note-dialog';
+    dialog.innerHTML = `
+      <h3>Stack #${stack.number} in ${escapeHtml(githubRepoName(stack.repo))}</h3>
+      <label class="new-project-label">Title</label>
+      <div class="folder-input-row"><input type="text" id="stack-note-title" autocomplete="off" placeholder="What the stack builds" value="${escapeHtml(note.title || '')}"></div>
+      <label class="new-project-label">Description</label>
+      <textarea id="stack-note-desc" rows="4" placeholder="Why it is split this way, what lands when">${escapeHtml(note.description || '')}</textarea>
+      <div class="add-project-hint">Kept in Switchboard only: GitHub has no title or description for a stack.</div>
+      <div class="add-project-actions">
+        <button class="add-project-cancel-btn" type="button">Cancel</button>
+        <button class="add-project-add-btn" type="button">Save</button>
+      </div>`;
+    overlay.appendChild(dialog);
+    document.body.appendChild(overlay);
+    const title = dialog.querySelector('#stack-note-title');
+    const desc = dialog.querySelector('#stack-note-desc');
+    const finish = (result) => { overlay.remove(); document.removeEventListener('keydown', onKey, true); resolve(result); };
+    const save = () => finish({ title: title.value.trim(), description: desc.value.trim() });
+    // Enter saves in the title; in the description it is a new line, Cmd+Enter saves.
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); finish(null); }
+      else if (e.key === 'Enter' && (e.target === title || e.metaKey)) { e.preventDefault(); save(); }
+    };
+    document.addEventListener('keydown', onKey, true);
+    dialog.querySelector('.add-project-cancel-btn').onclick = () => finish(null);
+    dialog.querySelector('.add-project-add-btn').onclick = save;
+    title.focus();
+    title.select();
+  });
+}
+
+/** Everything that shows a stack's name: the lists, the PR panels, the session rows. */
+function repaintGithubStackViews() {
+  renderGithubViewList();
+  paintGithubPanel(GITHUB_VIEW_PROJECT);
+  const project = typeof selectedProject === 'function' ? selectedProject() : null;
+  if (project) paintGithubPanel(project);
+  if (typeof refreshSidebarContextLabels === 'function') refreshSidebarContextLabels();
+}
+
+/** A stack's name: your title, else its number. */
+function githubStackName(stack) {
+  return githubStackNote(stack)?.title || `Stack #${stack.number}`;
 }
 
 // --- The merge queue: per repo, in the order it merges ---
@@ -243,7 +330,7 @@ function githubQueueEntryHtml(e, selectedKey, node) {
   const stack = e.stack && e.stack.entries.length > 1
     ? (() => {
       const below = e.stack.entries.filter(x => x.position <= (e.stack.entries.find(y => y.number === e.number)?.position || 0) && x.state === 'OPEN');
-      return `<span class="ghv-stack-badge" title="${escapeHtml(`Merges as one with the stack below it:\n${[...below].reverse().map(x => `#${x.number} ${x.title}`).join('\n')}`)}">${GITHUB_STACK_ICON}${below.length} PRs</span>`;
+      return `<span class="ghv-stack-badge" title="${escapeHtml(`${githubStackName(e.stack)}: merges as one with the stack below it:\n${[...below].reverse().map(x => `#${x.number} ${x.title}`).join('\n')}`)}">${GITHUB_STACK_ICON}${below.length} PRs</span>`;
     })()
     : '';
   const review = { APPROVED: ['approved', '✓', 'Approved'], CHANGES_REQUESTED: ['changes', '±', 'Changes requested'] }[e.review];
@@ -337,6 +424,13 @@ function renderGithubViewList() {
   bindGithubViewFilter(typing);
   githubViewContent.querySelectorAll('[data-fold]').forEach(h => {
     h.onclick = () => { toggleGithubViewFold(h.dataset.fold); renderGithubViewList(); };
+  });
+  githubViewContent.querySelectorAll('[data-stack-edit]').forEach(btn => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      const stack = githubViewItems().map(i => i.stack).find(st => st && githubStackKey(st) === btn.dataset.stackEdit);
+      if (stack) editGithubStackNote(stack);
+    };
   });
   githubViewContent.querySelectorAll('.ghv-stack-h').forEach(h => {
     h.onclick = () => {

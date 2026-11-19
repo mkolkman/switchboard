@@ -761,7 +761,7 @@ function sessionContextChip(el, sessionId) {
   el.className = 'session-refs';
   el.innerHTML = !ctx ? '' : `<span class="session-ctx session-ctx--${ctx.kind}${status ? ` ctx-state--${status.state}` : ''}${ctx.detected ? ' session-ctx--detected' : ''}" data-ref-main>${sessionContextInner(ctx, status)}</span>`
     + (others.length ? `<button type="button" class="session-ref-btn" data-ref-more title="${escapeHtml(`Also works on:\n${others.map(o => { const t = o.kind === 'pr' ? sessionCtxPr(o.key)?.title : ''; return t ? `${o.label}: ${t}` : o.label; }).join('\n')}\nClick for the list`).replace(/"/g, '&quot;')}">+${others.length}</button>` : '')
-    + (place && stack.entries.length > 1 ? `<button type="button" class="session-ref-btn session-ref-stack" data-ref-stack title="${escapeHtml(`${prCtx.label} is ${place.entry.position} of ${stack.size} in stack #${stack.number}, onto ${stack.base}\nClick to see the whole stack`).replace(/"/g, '&quot;')}">${GITHUB_STACK_ICON}${place.entry.position}/${stack.size}</button>` : '');
+    + (place && stack.entries.length > 1 ? `<button type="button" class="session-ref-btn session-ref-stack" data-ref-stack title="${escapeHtml(`${prCtx.label} is ${place.entry.position} of ${stack.size} in ${typeof githubStackName === 'function' && githubStackNote(stack)?.title ? `\"${githubStackName(stack)}\" (stack #${stack.number})` : `stack #${stack.number}`}, onto ${stack.base}\nClick to see the whole stack`).replace(/"/g, '&quot;')}">${GITHUB_STACK_ICON}${place.entry.position}/${stack.size}</button>` : '');
   el.title = '';
   el.onclick = null;
   const main = el.querySelector('[data-ref-main]');
@@ -794,7 +794,7 @@ function showSessionStackMenu(stack, number, anchor) {
   const progress = githubStackProgress(stack);
   const stateText = { merged: 'merged', closed: 'closed', draft: 'draft', open: 'open' };
   showContextMenu([
-    { head: `Stack #${stack.number} · ${progress.merged}/${progress.total} merged · onto ${stack.base}` },
+    { head: `${typeof githubStackName === 'function' ? githubStackName(stack) : `Stack #${stack.number}`} · ${progress.merged}/${progress.total} merged · onto ${stack.base}` },
     ...[...stack.entries].reverse().map(e => {
       const state = githubStackEntryState(e);
       const key = `${e.repo}#${e.number}`;

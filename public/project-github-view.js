@@ -1068,6 +1068,7 @@ function githubStackSection(pr) {
   if (!stack?.entries?.length) return '';
   const progress = githubStackProgress(stack);
   const here = githubStackPlace(stack, pr.number);
+  const note = typeof githubStackNote === 'function' ? githubStackNote(stack) : null;
   const rows = [...stack.entries].reverse().map(e => {
     const state = githubStackEntryState(e);
     const current = e.number === pr.number;
@@ -1081,10 +1082,12 @@ function githubStackSection(pr) {
       + '</button>';
   }).join('');
   return `<div class="gh-sec gh-stack">
-      <div class="gh-stack-h">${GITHUB_STACK_ICON}<span class="gh-stack-name">Stack #${stack.number}</span>
+      <div class="gh-stack-h">${GITHUB_STACK_ICON}<span class="gh-stack-name">${escapeHtml(typeof githubStackName === 'function' ? githubStackName(stack) : `Stack #${stack.number}`)}</span>${note?.title ? `<span class="gh-muted">#${stack.number}</span>` : ''}
         <span class="gh-muted">${here ? `${here.entry.position} of ${stack.size}` : `${stack.size} PRs`}</span><span class="ws-flex"></span>
         <span class="gh-muted">${progress.merged}/${progress.total} merged</span>
-        <span class="ghv-stack-bar"><span style="width:${Math.round(100 * progress.merged / Math.max(1, progress.total))}%"></span></span></div>
+        <span class="ghv-stack-bar"><span style="width:${Math.round(100 * progress.merged / Math.max(1, progress.total))}%"></span></span>
+        <button type="button" class="ghv-stack-edit" id="gh-stack-edit" title="${note ? 'Edit' : 'Give'} this stack a title and description (kept in Switchboard)">${PICONS.pencil(10)}</button></div>
+      ${note?.description ? `<div class="ghv-stack-desc gh-stack-desc">${escapeHtml(note.description)}</div>` : ''}
       <div class="gh-stack-chain">${rows}<div class="gh-stack-base"><span class="gh-stack-node gh-stack-node--base"></span><code>${escapeHtml(stack.base)}</code></div></div>
     </div>`;
 }
@@ -1849,6 +1852,8 @@ function paintGithubPanel(project, { resetScroll = false } = {}) {
       paintGithubPanel(project);
     };
   });
+  const stackEdit = panel.querySelector('#gh-stack-edit');
+  if (stackEdit && detail?.stack) stackEdit.onclick = () => editGithubStackNote(detail.stack);
   panel.querySelectorAll('.gh-stack-entry[data-stack-pr]').forEach(btn => {
     btn.onclick = () => openGithubStackPr(project, btn.dataset.stackPr, { url: btn.dataset.url, title: btn.dataset.title });
   });
