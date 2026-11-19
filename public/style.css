@@ -7847,6 +7847,11 @@ button.gh-srow-line { width: 100%; padding: 0; border: 0; background: none; font
 .hsv-controls .ws-ghost span { margin-left: 5px; }
 .hsv-notice { padding: 6px 10px; margin-bottom: 10px; border-radius: 6px; background: rgba(126,226,160,0.08); color: #a8e8c0; font-size: 12px; }
 .hsv-notice.gh-error { background: rgba(224,138,138,0.1); }
+.hsv-notice--head { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 0; }
+.hsv-notice--head .hsv-notice-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.hsv-notice--head.gh-error { background: #3a2226; color: #f0b0b0; }
+.hsv-notice--head:not(.gh-error) { background: #1a2e25; }
+.hsv-notice-close { flex: none; margin: -2px -4px -2px 0; }
 .hsv-sugs { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
 .hsv-sug { padding: 8px 10px; border-radius: 7px; border: 1px solid rgba(216,178,106,0.2); background: rgba(216,178,106,0.05); }
 .hsv-sug--done { opacity: 0.6; }

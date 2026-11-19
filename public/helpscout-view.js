@@ -739,8 +739,8 @@ function renderHelpscoutViewMain() {
         <button type="button" class="ws-ghost" id="hsv-session" title="${hsvAttr(`A Claude session with ${HELPSCOUT_SUPPORT_SKILL} on this ticket`)}">${ICONS.claude(12)}<span>Claude session</span></button>
         <button type="button" class="ws-ghost" id="hsv-open" title="Open the conversation in ${hsvAttr(app)}">${PICONS.open(12)}<span>${escapeHtml(app)}</span></button>
       </div>
+      ${s.notice && !s.notice.draft ? helpscoutNoticeHtml(s.notice, { closable: true }) : ''}
     </div>
-    ${s.notice && !s.notice.draft ? helpscoutNoticeHtml(s.notice) : ''}
     ${helpscoutSessionsSection(c)}
     ${c.suggestions.length ? `<div class="hsv-sugs">${c.suggestions.map(helpscoutSuggestion).join('')}</div>` : ''}
     <div class="hsv-threads">${[...c.threads].reverse().filter(t => !t.draft).map(helpscoutThread).join('')}</div>
@@ -867,6 +867,8 @@ function bindHelpscoutViewMain(c, draft) {
   const s = helpscoutViewState;
   const $ = (sel) => helpscoutViewer.querySelector(sel);
   $('#hsv-open').onclick = () => window.api.openExternal(c.url);
+  const closeNotice = helpscoutViewer.querySelector('[data-notice-close]');
+  if (closeNotice) closeNotice.onclick = () => { s.notice = null; renderHelpscoutViewMain(); };
   $('#hsv-session').onclick = () => helpscoutSupportSession(c);
   $('#hsv-status').onchange = (e) => {
     const status = e.target.value;
@@ -930,9 +932,10 @@ function bindHelpscoutViewMain(c, draft) {
 const helpscoutDraftSessions = new Set(); // sessions started by Generate draft
 
 /** A notice; one about a generated draft sits right above the reply box. */
-function helpscoutNoticeHtml(n) {
+function helpscoutNoticeHtml(n, { closable = false } = {}) {
   // Claude's notes come as markdown (githubMarkdown, project-github-view.js).
-  return `<div class="hsv-notice${n.bad ? ' gh-error' : ''}${n.claude ? ' hsv-notice--claude gh-md' : ''}${n.draft ? ' hsv-notice--draft' : ''}">${n.claude ? githubMarkdown(n.text) : escapeHtml(n.text)}</div>`;
+  // In the ticket's sticky head it stays in sight however far down you are, until closed.
+  return `<div class="hsv-notice${n.bad ? ' gh-error' : ''}${n.claude ? ' hsv-notice--claude gh-md' : ''}${n.draft ? ' hsv-notice--draft' : ''}${closable ? ' hsv-notice--head' : ''}"><div class="hsv-notice-text">${n.claude ? githubMarkdown(n.text) : escapeHtml(n.text)}</div>${closable ? `<button type="button" class="ws-ghost ws-ghost--sm hsv-notice-close" data-notice-close title="Close">${PICONS.x(10)}</button>` : ''}</div>`;
 }
 
 function helpscoutDraftButtons(c) {
