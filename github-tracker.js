@@ -1681,13 +1681,45 @@ async function pullRequestForBranch(owner, repo, branch) {
 // A PR's native GitHub stack (gh stack): the chain of PRs it is part of, each
 // on top of the one below it. Asked with the list details and in the panel.
 const STACK_FIELDS = `
-  stack { number size baseRefName entries(first: 50) { nodes { position pullRequest {
+  stack { number size baseRefName entries(first: 30) { nodes { position pullRequest {
     number title url state isDraft headRefName
     latestOpinionatedReviews(first: 10) { nodes { state author { __typename login } } }
-    commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 60) { nodes {
+    commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 50) { nodes {
       __typename ... on CheckRun { status conclusion } ... on StatusContext { context state description }
     } } } } } }
   } } } }`;
+
+// Which stack a PR is in, without its entries: asked for each PR of a list,
+// where the whole stack of every PR cost twenty times the rest (and a stack of
+// ten was read ten times). The entries come once per stack (addStacks).
+const STACK_REF_FIELDS = 'stack { number }';
+
+/**
+ * Give each item its stack, read once per stack through one of its PRs:
+ * items carry `stackNumber` (from STACK_REF_FIELDS), and get `stack`.
+ */
+async function addStacks(items) {
+  const byKey = new Map();
+  for (const item of items) if (item.stackNumber) byKey.set(`${item.repo}#stack${item.stackNumber}`, item);
+  const reps = [...byKey.values()];
+  const stacks = new Map();
+  for (let i = 0; i < reps.length; i += PR_DETAIL_BATCH) {
+    const batch = reps.slice(i, i + PR_DETAIL_BATCH);
+    const query = `query {\n${batch.map((item, j) => {
+      const [owner, repo] = item.repo.split('/');
+      return `  s${j}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repo)}) { pullRequest(number: ${item.number}) { ${STACK_FIELDS} } }`;
+    }).join('\n')}\n}`;
+    const data = await graphql(query).catch(() => null);
+    batch.forEach((item, j) => {
+      const stack = shapeStack(data?.[`s${j}`]?.pullRequest?.stack, item.repo);
+      if (stack) stacks.set(`${item.repo}#stack${item.stackNumber}`, stack);
+    });
+  }
+  for (const item of items) {
+    if (item.stackNumber) item.stack = stacks.get(`${item.repo}#stack${item.stackNumber}`) || null;
+    delete item.stackNumber;
+  }
+}
 
 /** A stack as Switchboard shows it, its entries from the bottom (position 1, nearest the base) up; null when there is none. */
 function shapeStack(stack, repo) {
@@ -1712,7 +1744,7 @@ function shapeStack(stack, repo) {
 // searches themselves it makes GitHub time out.
 const PR_LIST_FIELDS = `
   headRefName labels(first: 10) { nodes { name } }
-  ${STACK_FIELDS}
+  ${STACK_REF_FIELDS}
   closingIssuesReferences(first: 5) { nodes {
     number title url issueType { name } labels(first: 10) { nodes { name } }
     parent { number title url }
@@ -1733,7 +1765,7 @@ async function addListDetails(items) {
       const node = data?.[`p${j}`]?.pullRequest;
       if (!node) return;
       item.branch = node.headRefName || '';
-      item.stack = shapeStack(node.stack, item.repo);
+      item.stackNumber = node.stack?.number || null;
       item.labels = (node.labels?.nodes || []).map(l => l.name);
       item.issues = (node.closingIssuesReferences?.nodes || []).filter(Boolean).map(i => ({
         number: i.number, title: i.title, url: i.url, type: i.issueType?.name || null,
@@ -1742,6 +1774,7 @@ async function addListDetails(items) {
       }));
     });
   }));
+  await addStacks(items);
 }
 
 // The GitHub tab's lists, one search each. Asked in one query they ran into
@@ -1844,7 +1877,7 @@ function shapeQueueEntry(node) {
     text, conflicts: labels.includes(QUEUE_CONFLICTS_LABEL),
     review: humanReview(node.latestOpinionatedReviews?.nodes || []),
     ...(({ checks, checksWait }) => ({ checks, checksWait }))(checksSummary(commit?.statusCheckRollup)),
-    stack: shapeStack(node.stack, repo),
+    stack: null, // addStacks
   };
 }
 
@@ -1874,7 +1907,7 @@ async function getMergeQueues(owners) {
   if (!orgs.length) return { queues: [], fetchedAt: new Date().toISOString() };
   const q = `${orgs.map(o => `org:${o}`).join(' ')} is:pr is:open archived:false label:${QUEUE_LABEL},${QUEUE_NEXT_LABEL}`;
   const data = await graphqlRetrying(`query($q: String!) {
-    list: search(query: $q, type: ISSUE, first: 100) { nodes { ... on PullRequest {
+    list: search(query: $q, type: ISSUE, first: 50) { nodes { ... on PullRequest {
       number title url isDraft createdAt baseRefName author { login } repository { nameWithOwner }
       labels(first: 20) { nodes { name } }
       latestOpinionatedReviews(first: 10) { nodes { state author { __typename login } } }
@@ -1882,10 +1915,13 @@ async function getMergeQueues(owners) {
       commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes {
         __typename ... on CheckRun { status conclusion } ... on StatusContext { context state description }
       } } } } } }
-      ${STACK_FIELDS}
+      ${STACK_REF_FIELDS}
     } } }
   }`, { q });
-  const entries = (data?.list?.nodes || []).filter(n => n?.number).map(shapeQueueEntry);
+  const nodes = (data?.list?.nodes || []).filter(n => n?.number);
+  const entries = nodes.map(shapeQueueEntry);
+  entries.forEach((e, i) => { e.stackNumber = nodes[i].stack?.number || null; });
+  await addStacks(entries);
   return { queues: orderQueues(entries), fetchedAt: new Date().toISOString() };
 }
 
