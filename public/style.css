@@ -8474,3 +8474,7 @@ button.gh-srow-line { width: 100%; padding: 0; border: 0; background: none; font
 .ghq-node--trunk { width: 8px; height: 8px; background: #c49cf5; border: none; }
 .ghq-trunk { padding-bottom: 2px; font-size: 10.5px; color: #8a8aa0; }
 .ghq-aside { margin: 6px 4px 2px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: #6a6a80; }
+
+/* CI the merge queue holds back: waiting its turn, not failing (github-tracker.js checksSummary). */
+.gh-ci--wait { background: transparent; box-shadow: inset 0 0 0 1.5px #8a92e8; }
+.gh-state--wait { color: #a8acf0; }

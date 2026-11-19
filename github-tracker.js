@@ -114,25 +114,43 @@ const FAILED_CONCLUSIONS = new Set(['FAILURE', 'TIMED_OUT', 'CANCELLED', 'STARTU
  * counted.
  */
 function checksSummary(rollup) {
+  const hold = queueHold(rollup);
   rollup = withoutQueueStatus(rollup);
-  if (!rollup) return { checks: null, checksFailed: 0 };
+  if (!rollup) return { checks: null, checksFailed: 0, checksWait: null };
   let running = 0;
   let failed = 0;
+  let cancelled = 0;
   for (const n of rollup.contexts?.nodes || []) {
     if (n.__typename === 'CheckRun') {
       if (n.status !== 'COMPLETED') running++;
-      else if (FAILED_CONCLUSIONS.has(n.conclusion)) failed++;
+      else if (FAILED_CONCLUSIONS.has(n.conclusion)) { failed++; if (n.conclusion === 'CANCELLED') cancelled++; }
     } else if (n.__typename === 'StatusContext') {
       if (n.state === 'PENDING' || n.state === 'EXPECTED') running++;
       else if (n.state === 'FAILURE' || n.state === 'ERROR') failed++;
     }
   }
-  return { checks: running ? 'PENDING' : rollup.state || null, checksFailed: failed };
+  // The merge queue cancels the CI of what waits behind its head, and of a
+  // stack's members above the one whose CI runs: they wait, nothing failed.
+  if (hold && !running && failed && failed === cancelled) return { checks: 'WAITING', checksFailed: 0, checksWait: hold };
+  return { checks: running ? 'PENDING' : rollup.state || null, checksFailed: failed, checksWait: hold };
+}
+
+/**
+ * Why the merge queue holds a PR's CI, in its own words, while it does: its
+ * pending `automerge` status ("First in the merge queue; waits for CI on
+ * #2524") or the `merge-queue/ci` status it puts on CI it cancelled. Null otherwise.
+ */
+function queueHold(rollup) {
+  const nodes = rollup?.contexts?.nodes || [];
+  const held = nodes.find(n => isQueueStatus(n) && n.state === 'PENDING') || nodes.find(n => isQueueCiStatus(n) && n.state === 'PENDING');
+  return held ? (held.description || 'Waits for the merge queue') : null;
 }
 
 // The merge queue (MoveLab-Studio/merge-queue) sets this commit status on
 // every labelled PR: its place in the queue, not a CI result.
 const QUEUE_STATUS = 'automerge';
+// And this one on CI it cancelled: why the PR's CI does not run now.
+const QUEUE_CI_STATUS = 'merge-queue/ci';
 
 /**
  * A status check rollup without the merge queue's status, its state worked
@@ -141,8 +159,9 @@ const QUEUE_STATUS = 'automerge';
  */
 function withoutQueueStatus(rollup) {
   const nodes = rollup?.contexts?.nodes;
-  if (!nodes?.some(isQueueStatus)) return rollup;
-  const rest = nodes.filter(n => !isQueueStatus(n));
+  const ours = (n) => isQueueStatus(n) || isQueueCiStatus(n);
+  if (!nodes?.some(ours)) return rollup;
+  const rest = nodes.filter(n => !ours(n));
   const state = !rest.length ? null
     : rest.some(n => n.__typename === 'CheckRun' ? n.status !== 'COMPLETED' : n.state === 'PENDING' || n.state === 'EXPECTED') ? 'PENDING'
     : rest.some(n => n.__typename === 'CheckRun' ? FAILED_CONCLUSIONS.has(n.conclusion) : n.state === 'FAILURE' || n.state === 'ERROR') ? 'FAILURE'
@@ -154,6 +173,10 @@ function isQueueStatus(n) {
   return n?.__typename === 'StatusContext' && n.context === QUEUE_STATUS;
 }
 
+function isQueueCiStatus(n) {
+  return n?.__typename === 'StatusContext' && n.context === QUEUE_CI_STATUS;
+}
+
 const PR_FIELDS = `
   number title url state isDraft reviewDecision updatedAt mergedAt mergeCommit { oid } headRefOid
   mine: reviews(last: 20, author: $me) { nodes { state body submittedAt commit { oid } } }
@@ -161,7 +184,7 @@ const PR_FIELDS = `
   reviewRequests(first: 10) { nodes { requestedReviewer { __typename ... on User { login } ... on Team { name } ... on Bot { login } } } }
   repository { nameWithOwner }
   commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes {
-    __typename ... on CheckRun { status conclusion } ... on StatusContext { context state }
+    __typename ... on CheckRun { status conclusion } ... on StatusContext { context state description }
   } } } } } }`;
 
 const ISSUE_FIELDS = `
@@ -981,6 +1004,7 @@ async function getPullRequest(owner, repo, number) {
     body: pr.body || '', author: pr.author?.login || 'ghost', createdAt: pr.createdAt, updatedAt: pr.updatedAt,
     headRef: pr.headRefName, baseRef: pr.baseRefName, headOid: pr.headRefOid,
     stack: shapeStack(pr.stack, r.nameWithOwner),
+    checksWait: queueHold(commit?.statusCheckRollup), // why the queue holds its CI; null when it does not
     myReview: mine.myReview,
     defaultBranch: r.defaultBranchRef?.name || null,
     mergeable: pr.mergeable, mergeState: pr.mergeStateStatus, reviewDecision: pr.reviewDecision,
@@ -1657,7 +1681,9 @@ const STACK_FIELDS = `
   stack { number size baseRefName entries(first: 50) { nodes { position pullRequest {
     number title url state isDraft headRefName
     latestOpinionatedReviews(first: 10) { nodes { state author { __typename login } } }
-    commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+    commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 60) { nodes {
+      __typename ... on CheckRun { status conclusion } ... on StatusContext { context state description }
+    } } } } } }
   } } } }`;
 
 /** A stack as Switchboard shows it, its entries from the bottom (position 1, nearest the base) up; null when there is none. */
@@ -1673,7 +1699,7 @@ function shapeStack(stack, repo) {
     isDraft: !!e.pullRequest.isDraft,
     branch: e.pullRequest.headRefName || '',
     review: humanReview(e.pullRequest.latestOpinionatedReviews?.nodes || []), // a person's, as on the chips
-    checks: e.pullRequest.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state || null,
+    ...(({ checks, checksWait }) => ({ checks, checksWait }))(checksSummary(e.pullRequest.commits?.nodes?.[0]?.commit?.statusCheckRollup)),
   })).sort((a, b) => a.position - b.position);
   return { repo, number: stack.number, size: stack.size || entries.length, base: stack.baseRefName || '', entries };
 }
@@ -1814,7 +1840,7 @@ function shapeQueueEntry(node) {
     place: failed ? 'failed' : head ? 'head' : outside ? 'outside' : 'waiting',
     text, conflicts: labels.includes(QUEUE_CONFLICTS_LABEL),
     review: humanReview(node.latestOpinionatedReviews?.nodes || []),
-    checks: withoutQueueStatus(commit?.statusCheckRollup)?.state || null,
+    ...(({ checks, checksWait }) => ({ checks, checksWait }))(checksSummary(commit?.statusCheckRollup)),
     stack: shapeStack(node.stack, repo),
   };
 }
@@ -1880,7 +1906,7 @@ function asResult(promise) {
 
 module.exports = {
   parseRef, formatRef, linkedIssueRefs, itemStatus, summarize, shapeIssue, getTracker, ITEM_STATUSES,
-  humanReview, isIgnoredReviewer, shapeStack, shapeQueueEntry, orderQueues, getMergeQueues, getMyPullRequests, getPullRequest, pullRequestForBranch, getRefStates, getPrSummaries, setAutoMerge, getFileContent, getPullRequestFiles, getReviewComments, createReviewComment, replyToReviewComment, addComment, setThreadResolved, getIssue, setMergeQueue, setPrType, submitReview, rerunChecks, checksSummary, planPrTypeLabels, mergePullRequest, closePullRequest, asResult, withoutQueueStatus,
+  humanReview, isIgnoredReviewer, queueHold, shapeStack, shapeQueueEntry, orderQueues, getMergeQueues, getMyPullRequests, getPullRequest, pullRequestForBranch, getRefStates, getPrSummaries, setAutoMerge, getFileContent, getPullRequestFiles, getReviewComments, createReviewComment, replyToReviewComment, addComment, setThreadResolved, getIssue, setMergeQueue, setPrType, submitReview, rerunChecks, checksSummary, planPrTypeLabels, mergePullRequest, closePullRequest, asResult, withoutQueueStatus,
   phasesFrom, shapeFieldValues, shapeProjectValues, phaseFieldsFor, issueFieldsOf, setIssueField, seedPhaseField, setIssueClosed, renameIssue, createTodo, updatePlan, setIssueMilestone,
   milestonePlanFromTable, seedMilestones, cloneRepo,
   releaseModel, parseReleaseTargets, resolveRelease, getReleaseStatus, markReviewed, graphql,
