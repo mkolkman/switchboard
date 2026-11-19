@@ -8440,3 +8440,37 @@ button.gh-srow-line { width: 100%; padding: 0; border: 0; background: none; font
 .ghv-stack-h .ghv-row-ref { min-width: 0; }
 /* In the chain the header names the repo and the node the position. */
 .ghv-stack-entry .ghv-stack-badge, .ghv-stack-entry .ghv-row-ref { display: none; }
+
+/* The merge queue (github-view.js): per repo, the head on top, down to "merged". */
+.ghq-failed-count { margin-left: 8px; font-size: 10px; font-weight: 600; letter-spacing: 0; text-transform: none; color: #e08a8a; }
+.ghq-repo { margin: 4px 0 8px; border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: 0 4px 4px; }
+.ghq-repo-h { display: flex; align-items: center; gap: 6px; padding: 6px 4px 4px; font-size: 11px; }
+.ghq-repo-name { font-weight: 600; color: #c4c8f0; }
+.ghq-entry, .ghq-trunk { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: center; }
+.ghq-chain > .ghq-entry::before, .ghq-trunk::before { content: ''; position: absolute; left: 10px; width: 2px; top: 0; bottom: 0; background: rgba(255,255,255,0.12); }
+.ghq-trunk::before { top: 50%; }
+.ghq-chain > .ghq-entry:last-child::before { bottom: 50%; }
+.ghq-entry { cursor: pointer; border-radius: 6px; }
+.ghq-entry:hover { background: rgba(255,255,255,0.035); }
+.ghq-entry.selected { background: rgba(122,132,255,0.12); }
+.ghq-body { min-width: 0; padding: 4px 6px 4px 4px; }
+.ghq-title { font-size: 12px; color: #c8c8dc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ghq-meta { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 1px; }
+.ghq-text { font-size: 10.5px; color: #8a8aa0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ghq-next { font: 600 9.5px 'SF Mono', Menlo, monospace; color: #b69cf5; background: rgba(83,25,231,0.25); border-radius: 4px; padding: 0 4px; }
+.ghq-node {
+  position: relative; z-index: 1; justify-self: center; width: 16px; height: 16px; border-radius: 50%; box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center;
+  font: 600 8.5px 'SF Mono', Menlo, monospace; color: #9aa0e0; background: #16161f; border: 1.5px solid #6a70b8;
+}
+.ghq-entry--head .ghq-node { color: #10251a; background: #7ee2a0; border-color: #7ee2a0; font-size: 7px; animation: ghq-pulse 1.8s ease-in-out infinite; }
+.ghq-entry--head .ghq-text { color: #7ee2a0; }
+.ghq-entry--head .ghq-title { color: #ececf6; font-weight: 600; }
+@keyframes ghq-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(126,226,160,0.35); } 50% { box-shadow: 0 0 0 4px rgba(126,226,160,0); } }
+.ghq-entry--failed .ghq-node { color: #e08a8a; border-color: #e08a8a; }
+.ghq-entry--failed .ghq-text { color: #e08a8a; }
+.ghq-entry--outside .ghq-node { color: #6a6a80; border-color: #4a4a5c; border-style: dashed; }
+.ghq-entry--outside .ghq-title { color: #8a8aa0; }
+.ghq-node--trunk { width: 8px; height: 8px; background: #c49cf5; border: none; }
+.ghq-trunk { padding-bottom: 2px; font-size: 10.5px; color: #8a8aa0; }
+.ghq-aside { margin: 6px 4px 2px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: #6a6a80; }

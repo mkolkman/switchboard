@@ -16,7 +16,7 @@ const githubViewContent = document.getElementById('github-content');
 const githubViewer = document.getElementById('github-viewer');
 const GITHUB_VIEW_REFRESH_MS = 2 * 60 * 1000;
 
-const githubViewState = { foldedStacks: new Set(), mine: null, review: null, closed: null, error: null, loading: false, fetchedAt: null, timer: null, filter: null, foldedByHand: new Set(), reviewedByMe: new Map() };
+const githubViewState = { queues: null, queuesError: null, foldedStacks: new Set(), mine: null, review: null, closed: null, error: null, loading: false, fetchedAt: null, timer: null, filter: null, foldedByHand: new Set(), reviewedByMe: new Map() };
 // GitHub's search lags a review behind: a PR you just reviewed stays out of
 // Review requested this long, unless asked again since.
 const GITHUB_VIEW_REVIEWED_MS = 10 * 60 * 1000;
@@ -95,6 +95,7 @@ async function loadGithubView({ quiet = false } = {}) {
   if (githubViewState.loading) return;
   githubViewState.loading = true;
   if (!quiet) renderGithubViewList();
+  loadGithubMergeQueues();
   const result = await window.api.getMyGithubPullRequests().catch(err => ({ error: err?.message || String(err) }));
   githubViewState.loading = false;
   if (result?.error) githubViewState.error = result.error;
@@ -120,6 +121,19 @@ async function loadGithubView({ quiet = false } = {}) {
  * lists, and per PR the maps whose tickets it works on (project-maps.js).
  * Read after the lists, as it takes a while; the filter fills in when it is there.
  */
+/**
+ * The merge queues of the organisations in the lists, asked beside them:
+ * one search over every labelled PR. A failed fetch keeps the last queues.
+ */
+async function loadGithubMergeQueues() {
+  if (!window.api.getGithubMergeQueues) return;
+  const owners = [...new Set(['MoveLab-Studio', ...githubViewItems().map(i => String(i.repo).split('/')[0])])];
+  const result = await window.api.getGithubMergeQueues(owners).catch(err => ({ error: err?.message || String(err) }));
+  githubViewState.queuesError = result?.error ? `The merge queue could not be read: ${result.error}` : null;
+  if (!result?.error) githubViewState.queues = result.queues || [];
+  renderGithubViewList();
+}
+
 async function loadGithubMapPlans() {
   // The product repos always, so every map shows, also one with no PR in the lists yet.
   const repos = [...new Set([...Object.keys(REPO_PRODUCTS).map(r => `MoveLab-Studio/${r}`), ...githubViewItems().map(i => i.repo)])];
@@ -181,6 +195,51 @@ function githubViewStack({ stack, items }, selectedKey) {
     </div>`;
 }
 
+// --- The merge queue: per repo, in the order it merges ---
+
+function githubQueueEntryHtml(e, selectedKey, node) {
+  const key = `${e.repo}#${e.number}`;
+  const stack = e.stack && e.stack.entries.length > 1
+    ? (() => {
+      const below = e.stack.entries.filter(x => x.position <= (e.stack.entries.find(y => y.number === e.number)?.position || 0) && x.state === 'OPEN');
+      return `<span class="ghv-stack-badge" title="${escapeHtml(`Merges as one with the stack below it:\n${[...below].reverse().map(x => `#${x.number} ${x.title}`).join('\n')}`)}">${GITHUB_STACK_ICON}${below.length} PRs</span>`;
+    })()
+    : '';
+  const review = { APPROVED: ['approved', '✓', 'Approved'], CHANGES_REQUESTED: ['changes', '±', 'Changes requested'] }[e.review];
+  const text = e.text || (e.place === 'outside' && e.isDraft ? 'A draft is not queued' : e.place === 'failed' ? 'Failed' : '');
+  return `<div class="ghq-entry ghq-entry--${e.place}${key === selectedKey ? ' selected' : ''}" data-queue-pr="${escapeHtml(key)}" data-url="${escapeHtml(e.url)}" data-title="${escapeHtml(e.title)}" title="${escapeHtml(`${key}: ${e.title}\nBy ${e.author}${e.next ? ', labelled automerge:next' : ''}${text ? `\n${text}` : ''}\nClick to open`)}">
+      <span class="ghq-node">${node}</span>
+      <div class="ghq-body">
+        <div class="ghq-title"><span class="ghv-stack-num">#${e.number}</span> ${escapeHtml(e.title)}</div>
+        <div class="ghq-meta">${e.next ? '<span class="ghq-next">next</span>' : ''}${stack}<span class="ghq-text">${escapeHtml(text)}</span><span class="ws-flex"></span>${review ? `<span class="gh-review gh-review--${review[0]}" title="${review[2]}">${review[1]}</span>` : ''}${githubChecksDot(e.checks)}</div>
+      </div>
+    </div>`;
+}
+
+function githubQueueRepoHtml(q, selectedKey) {
+  const queued = q.queued.map((e, i) => githubQueueEntryHtml(e, selectedKey, e.place === 'head' ? '▶' : i + 1)).join('');
+  const aside = (title, list, mark) => list.length ? `<div class="ghq-aside">${escapeHtml(title)}</div>${list.map(e => githubQueueEntryHtml(e, selectedKey, mark)).join('')}` : '';
+  return `<div class="ghq-repo">
+      <div class="ghq-repo-h"><span class="ghq-repo-name">${escapeHtml(githubRepoName(q.repo))}</span><span class="ws-flex"></span><span class="gh-muted">${q.queued.length ? `${q.queued.length} queued` : 'Nothing queued'}</span></div>
+      ${q.queued.length ? `<div class="ghq-chain"><div class="ghq-trunk" title="The head merges first, then the next one moves up"><span class="ghq-node ghq-node--trunk"></span><span>merges into ${escapeHtml(q.queued[0].stack?.base || q.queued[0].base || 'the trunk')}</span></div>${queued}</div>` : ''}
+      ${aside('Failed', q.failed, '!')}${aside('Outside the queue', q.outside, '·')}
+    </div>`;
+}
+
+function githubQueueSection(selectedKey) {
+  const s = githubViewState;
+  const open = githubViewFoldOpen('queue');
+  const queues = s.queues || [];
+  const count = queues.reduce((n, q) => n + q.queued.length, 0);
+  const failed = queues.reduce((n, q) => n + q.failed.length, 0);
+  const body = s.queues === null ? '<div class="ghv-empty">Reading the merge queue…</div>'
+    : queues.length ? queues.map(q => githubQueueRepoHtml(q, selectedKey)).join('') : '<div class="ghv-empty">Nothing in the merge queue.</div>';
+  return `<div class="ghv-section"><div class="ghv-section-h ghv-section-h--fold" data-fold="queue" title="Open PRs labelled automerge:opt-in or automerge:next, per repo, in the order the merge queue merges them: the head first, then automerge:next, then the first labelled">
+      <span class="ghv-fold${open ? '' : ' shut'}">${PICONS.chevronDown(9)}</span>Merge queue<span class="ghv-count">${s.queues === null ? '' : count}</span>${failed ? `<span class="ghq-failed-count" title="${failed} failed">${failed} failed</span>` : ''}</div>
+    ${s.queuesError ? `<div class="ghv-empty gh-error">${escapeHtml(s.queuesError)}</div>` : ''}
+    ${open ? body : ''}</div>`;
+}
+
 function githubViewSection(title, hint, items, selectedKey, empty, { foldKey = null, open = true } = {}) {
   // While filtering, a section shows only what passes, and opens when something
   // does, unless you folded or unfolded it yourself since the filter changed.
@@ -228,6 +287,7 @@ function renderGithubViewList() {
       <button type="button" class="ws-ghost ws-ghost--sm" id="ghv-refresh" title="Fetch the lists again">${PICONS.refresh(12)}</button></div>
     ${githubViewFilterHtml()}
     ${s.error ? `<div class="ghv-empty gh-error">${escapeHtml(s.error)}</div>` : ''}
+    ${githubQueueSection(selectedKey)}
     ${githubViewSection('Review requested', 'Open pull requests that ask for your review', s.review, selectedKey, 'Nothing waiting for your review.', { foldKey: 'review', open: githubViewFoldOpen('review') })}
     ${githubViewSection('My pull requests', 'Open pull requests you opened', s.mine, selectedKey, 'You have no open pull requests.', { foldKey: 'mine', open: githubViewFoldOpen('mine') })}
     ${githubViewSection('Merged or closed', 'The latest pull requests you opened, or whose review was asked of you or done by you, that are merged or closed', s.closed, selectedKey, 'Nothing merged or closed yet.', { foldKey: 'closed', open: githubViewFoldOpen('closed') })}`;
@@ -243,6 +303,9 @@ function renderGithubViewList() {
       if (folded.has(h.dataset.stack)) folded.delete(h.dataset.stack); else folded.add(h.dataset.stack);
       renderGithubViewList();
     };
+  });
+  githubViewContent.querySelectorAll('.ghq-entry').forEach(row => {
+    row.onclick = () => openGithubViewPullRequest(row.dataset.queuePr, { url: row.dataset.url, title: row.dataset.title });
   });
   githubViewContent.querySelectorAll('.ghv-stack-other').forEach(btn => {
     btn.onclick = () => openGithubViewPullRequest(btn.dataset.stackPr, { url: btn.dataset.url, title: btn.dataset.title });

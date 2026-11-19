@@ -1029,7 +1029,16 @@ function githubMergeRow(pr, state, project) {
 
 /** Under Merge: what a stacked PR waits for, or where it lands when that is not the default branch. */
 function githubStackedMergeLine(pr) {
-  const below = pr.stack ? githubStackPlace(pr.stack, pr.number)?.below : null;
+  const place = pr.stack ? githubStackPlace(pr.stack, pr.number) : null;
+  const below = place?.below;
+  // The merge queue merges a stack as one entry, up to its labelled PR.
+  if (pr.stack && (pr.labels || []).includes('bot: merges with stack')) {
+    return `<div class="gh-srow-line"><span class="gh-state gh-state--pending" title="${githubAttr(`The merge queue merges this PR together with a labelled PR above it in stack #${pr.stack.number}`)}">${GITHUB_STACK_ICON} Merges with the stack above it, as one queue entry</span></div>`;
+  }
+  const openBelow = place ? pr.stack.entries.filter(e => e.position < place.entry.position && e.state === 'OPEN').length : 0;
+  if (openBelow && pr.queue?.on && !pr.queue.failed) {
+    return `<div class="gh-srow-line"><span class="gh-state gh-state--pending" title="${githubAttr(`The merge queue rebases stack #${pr.stack.number} onto ${pr.stack.base} and merges this PR with every open PR below it, all or nothing`)}">${GITHUB_STACK_ICON} Merges as one with the ${openBelow} open PR${openBelow === 1 ? '' : 's'} below it</span></div>`;
+  }
   if (below && below.state === 'OPEN') {
     return `<div class="gh-srow-line"><span class="gh-state gh-state--pending" title="${githubAttr(`Stack #${pr.stack.number} lands from the bottom up: once #${below.number} merges, GitHub moves this PR onto ${pr.stack.base}`)}">${GITHUB_STACK_ICON} Waits for #${below.number} below it in the stack</span></div>`;
   }

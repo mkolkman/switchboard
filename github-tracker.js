@@ -1785,6 +1785,81 @@ async function getMyPullRequests() {
   return { ...lists, missing, fetchedAt: new Date().toISOString() };
 }
 
+// --- The merge queue, per repo (MoveLab-Studio/merge-queue's README has the rules) ---
+
+const QUEUE_STACK_LABEL = 'bot: merges with stack';
+const QUEUE_CONFLICTS_LABEL = 'automerge:conflicts';
+
+/**
+ * One labelled PR as the queue sees it. Its group (next before opt-in) and
+ * the time it was labelled order the queue; the queue's own `automerge`
+ * status says where it stands in words.
+ */
+function shapeQueueEntry(node) {
+  const labels = (node.labels?.nodes || []).map(l => l.name);
+  const next = labels.includes(QUEUE_NEXT_LABEL);
+  const group = next ? QUEUE_NEXT_LABEL : QUEUE_LABEL;
+  const labelled = (node.timelineItems?.nodes || []).filter(e => e?.label?.name === group).map(e => e.createdAt).sort();
+  const commit = node.commits?.nodes?.[0]?.commit;
+  const status = (commit?.statusCheckRollup?.contexts?.nodes || []).find(isQueueStatus);
+  const text = status?.description || '';
+  const failed = labels.includes(QUEUE_FAILED_LABEL) || ['FAILURE', 'ERROR'].includes(status?.state);
+  const head = !failed && (labels.includes(QUEUE_HEAD_LABEL) || /^First in the merge queue/.test(text));
+  const outside = !failed && !head && (!!node.isDraft || /^(A draft is not queued|Waits until )/.test(text));
+  const repo = node.repository?.nameWithOwner || '';
+  return {
+    repo, number: node.number, title: node.title, url: node.url, author: node.author?.login || 'ghost',
+    isDraft: !!node.isDraft, base: node.baseRefName || '',
+    next, labelledAt: labelled[labelled.length - 1] || node.createdAt || null,
+    place: failed ? 'failed' : head ? 'head' : outside ? 'outside' : 'waiting',
+    text, conflicts: labels.includes(QUEUE_CONFLICTS_LABEL),
+    review: humanReview(node.latestOpinionatedReviews?.nodes || []),
+    checks: withoutQueueStatus(commit?.statusCheckRollup)?.state || null,
+    stack: shapeStack(node.stack, repo),
+  };
+}
+
+/** Each repo's queue in the queue's own order: the head, then next before opt-in, the first labelled first. */
+function orderQueues(entries) {
+  const byRepo = new Map();
+  for (const e of entries) {
+    if (!byRepo.has(e.repo)) byRepo.set(e.repo, []);
+    byRepo.get(e.repo).push(e);
+  }
+  const rank = { head: 0, waiting: 1 };
+  const order = (a, b) => (rank[a.place] ?? 2) - (rank[b.place] ?? 2) || (b.next - a.next) || String(a.labelledAt).localeCompare(String(b.labelledAt));
+  return [...byRepo.entries()].map(([repo, list]) => {
+    const sorted = [...list].sort(order);
+    return {
+      repo,
+      queued: sorted.filter(e => e.place === 'head' || e.place === 'waiting'),
+      failed: sorted.filter(e => e.place === 'failed'),
+      outside: sorted.filter(e => e.place === 'outside'),
+    };
+  }).sort((a, b) => b.queued.length - a.queued.length || a.repo.localeCompare(b.repo));
+}
+
+/** Every open PR in the merge queue of the given owners' repos, per repo, in queue order. */
+async function getMergeQueues(owners) {
+  const orgs = [...new Set((owners || []).filter(o => /^[\w.-]+$/.test(o)))];
+  if (!orgs.length) return { queues: [], fetchedAt: new Date().toISOString() };
+  const q = `${orgs.map(o => `org:${o}`).join(' ')} is:pr is:open archived:false label:${QUEUE_LABEL},${QUEUE_NEXT_LABEL}`;
+  const data = await graphqlRetrying(`query($q: String!) {
+    list: search(query: $q, type: ISSUE, first: 100) { nodes { ... on PullRequest {
+      number title url isDraft createdAt baseRefName author { login } repository { nameWithOwner }
+      labels(first: 20) { nodes { name } }
+      latestOpinionatedReviews(first: 10) { nodes { state author { __typename login } } }
+      timelineItems(itemTypes: [LABELED_EVENT], last: 30) { nodes { ... on LabeledEvent { createdAt label { name } } } }
+      commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes {
+        __typename ... on CheckRun { status conclusion } ... on StatusContext { context state description }
+      } } } } } }
+      ${STACK_FIELDS}
+    } } }
+  }`, { q });
+  const entries = (data?.list?.nodes || []).filter(n => n?.number).map(shapeQueueEntry);
+  return { queues: orderQueues(entries), fetchedAt: new Date().toISOString() };
+}
+
 /** Run a GitHub call for the renderer; errors become { error } like the rest of IPC. */
 /** Close a PR without merging it; its branch stays. */
 async function closePullRequest(owner, repo, number) {
@@ -1805,7 +1880,7 @@ function asResult(promise) {
 
 module.exports = {
   parseRef, formatRef, linkedIssueRefs, itemStatus, summarize, shapeIssue, getTracker, ITEM_STATUSES,
-  humanReview, isIgnoredReviewer, shapeStack, getMyPullRequests, getPullRequest, pullRequestForBranch, getRefStates, getPrSummaries, setAutoMerge, getFileContent, getPullRequestFiles, getReviewComments, createReviewComment, replyToReviewComment, addComment, setThreadResolved, getIssue, setMergeQueue, setPrType, submitReview, rerunChecks, checksSummary, planPrTypeLabels, mergePullRequest, closePullRequest, asResult, withoutQueueStatus,
+  humanReview, isIgnoredReviewer, shapeStack, shapeQueueEntry, orderQueues, getMergeQueues, getMyPullRequests, getPullRequest, pullRequestForBranch, getRefStates, getPrSummaries, setAutoMerge, getFileContent, getPullRequestFiles, getReviewComments, createReviewComment, replyToReviewComment, addComment, setThreadResolved, getIssue, setMergeQueue, setPrType, submitReview, rerunChecks, checksSummary, planPrTypeLabels, mergePullRequest, closePullRequest, asResult, withoutQueueStatus,
   phasesFrom, shapeFieldValues, shapeProjectValues, phaseFieldsFor, issueFieldsOf, setIssueField, seedPhaseField, setIssueClosed, renameIssue, createTodo, updatePlan, setIssueMilestone,
   milestonePlanFromTable, seedMilestones, cloneRepo,
   releaseModel, parseReleaseTargets, resolveRelease, getReleaseStatus, markReviewed, graphql,
