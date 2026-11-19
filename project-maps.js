@@ -166,8 +166,9 @@ async function assignLinkedSession(sessionId, kind, ref) {
     if (map === key) return assign(sessionId, row.id);
     const tracker = await getTracker(map);
     if (tracker?.error || !tracker?.wayfinder) continue;
+    // Its tickets and their work, not a PR that only names a ticket (planPullRequests).
     const hit = (tracker.items || []).some(item => `${item.repo}#${item.number}`.toLowerCase() === key
-      || (item.pullRequests || []).some(pr => `${pr.repo}#${pr.number}`.toLowerCase() === key));
+      || planPullRequests(item).some(pr => `${pr.repo}#${pr.number}`.toLowerCase() === key));
     if (hit) return assign(sessionId, row.id);
   }
   return null;
@@ -202,15 +203,13 @@ async function openMapsIn(repos) {
 
 /**
  * The PRs that are a ticket's work, for which plan a PR is in: the ones that
- * close it or are linked to it. One that only mentions it counts only when
- * there is none of those and it is in the ticket's own repo: a PR elsewhere
- * that names the ticket in passing is no work on it.
+ * close it or are linked to it, and the ones in the ticket's own repo that
+ * mention it (a follow-up "Part of #12"). A PR in another repo that only
+ * names the ticket is no work on it.
  */
 function planPullRequests(item) {
-  const all = item.pullRequests || [];
-  const direct = all.filter(p => p.link !== 'mentions');
-  if (direct.length) return direct;
-  return all.filter(p => String(p.repo).toLowerCase() === String(item.repo).toLowerCase());
+  const repo = String(item.repo).toLowerCase();
+  return (item.pullRequests || []).filter(p => p.link !== 'mentions' || String(p.repo).toLowerCase() === repo);
 }
 
 /**
