@@ -240,7 +240,7 @@ function projectForMap(mapKey) {
 function sessionPlanLabel(title) {
   // "[Member plans] Wayfinder: Myrow members' own training plans", "… (wayfinder map)": the words that name it.
   const short = String(title || '').replace(/^\[[^\]]*\]\s*/, '').replace(/^(wayfinder( map)?|build plan):\s*/i, '').replace(/\s*\(wayfinder map\)$/i, '');
-  return `Plan: ${short.length > 28 ? `${short.slice(0, 28)}…` : short}`;
+  return `Plan: ${short.length > 60 ? `${short.slice(0, 60)}…` : short}`;
 }
 
 /**

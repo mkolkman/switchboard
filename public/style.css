@@ -8484,8 +8484,15 @@ button.gh-srow-line { width: 100%; padding: 0; border: 0; background: none; font
 /* The plan a session belongs to (session-context.js sessionPlanChip), beside what it works on. */
 .session-ctx--map { color: #b69cf5; }
 .ctx-crumb--map { color: #b69cf5; }
-/* A row's labels share what is left of its width: the plan gives way first, then what it works on. */
+/* A row's labels share what is left of its width. */
 .session-item .session-meta { min-width: 0; overflow: hidden; }
 .session-item .session-meta > .session-time { flex: none; }
 .session-item .session-meta > .session-ctx { flex: 0 1 auto; }
-.session-item .session-meta > .session-ctx--map { flex: 0 100 auto; max-width: 150px; }
+/* The folder line holds the plan too: the folder keeps its name, the plan takes the rest and ends in an ellipsis. */
+.session-source:has(.session-source-name), .session-source--plan-only { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+.session-source-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* With a plan beside it the folder keeps its name, up to 60% of the line. */
+.session-source:has(.session-ctx--map) .session-source-name { flex: none; max-width: 60%; }
+.session-source .session-ctx--map { flex: 0 100 auto; min-width: 0; max-width: none; margin-left: 0; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+.session-source .session-ctx--map svg { flex: none; }
+.session-source--plan-only:not(:has(.session-ctx--map)) { display: none; }

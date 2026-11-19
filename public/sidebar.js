@@ -1120,8 +1120,20 @@ function buildSessionItem(session) {
   if (sidebarGroupMode !== 'repo' && session.projectPath) {
     sourceEl = document.createElement('div');
     sourceEl.className = 'session-source';
-    sourceEl.textContent = sessionSourceLabel(session.projectPath);
-    sourceEl.title = sessionSourceTitle(session.projectPath);
+    const nameEl = document.createElement('span');
+    nameEl.className = 'session-source-name';
+    nameEl.textContent = sessionSourceLabel(session.projectPath);
+    nameEl.title = sessionSourceTitle(session.projectPath);
+    sourceEl.appendChild(nameEl);
+  }
+  // The plan it belongs to, beside the folder (session-context.js): its own
+  // line when the folder is not shown, as when grouped by repo.
+  if (typeof sessionPlanChip === 'function') {
+    if (!sourceEl) { sourceEl = document.createElement('div'); sourceEl.className = 'session-source session-source--plan-only'; }
+    const planEl = document.createElement('span');
+    planEl.dataset.planSession = session.sessionId;
+    sessionPlanChip(planEl, session.sessionId);
+    sourceEl.appendChild(planEl);
   }
 
   const footer = document.createElement('div');
@@ -1147,11 +1159,6 @@ function buildSessionItem(session) {
     ctxEl.dataset.ctxSession = session.sessionId;
     sessionContextChip(ctxEl, session.sessionId);
     metaEl.appendChild(ctxEl);
-    // And the plan it belongs to.
-    const planEl = document.createElement('span');
-    planEl.dataset.planSession = session.sessionId;
-    sessionPlanChip(planEl, session.sessionId);
-    metaEl.appendChild(planEl);
   }
 
   // Action buttons container
