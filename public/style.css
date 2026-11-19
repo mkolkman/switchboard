@@ -8530,3 +8530,14 @@ button.gh-srow-line { width: 100%; padding: 0; border: 0; background: none; font
 .session-item .session-footer { flex-wrap: nowrap; }
 .session-item .session-footer .session-meta { flex: 1 1 auto; min-width: 0; }
 .session-item .session-footer .session-actions { flex: none; }
+
+/* The PRs of one plan in the GitHub tab's lists (github-view.js githubViewPlan). */
+.ghv-plan { margin: 4px 0 8px; border-left: 2px solid rgba(164,138,232,0.45); border-radius: 0 8px 8px 0; background: rgba(164,138,232,0.04); }
+.ghv-plan-h { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 8px; cursor: pointer; font-size: 11.5px; color: #c4baf0; user-select: none; min-width: 0; }
+.ghv-plan-h:hover { background: rgba(255,255,255,0.03); }
+.ghv-plan-icon { display: inline-flex; color: #a48ae8; flex: none; }
+.ghv-plan-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ghv-plan-open { all: unset; flex: none; display: inline-flex; padding: 2px 4px; border-radius: 4px; color: #8a8aa0; cursor: pointer; }
+.ghv-plan-open:hover { color: #c4baf0; background: rgba(255,255,255,0.06); }
+.ghv-plan-rows { padding: 0 2px 4px 4px; }
+.ghv-plan-rows > .ghv-stack { margin: 2px 0 4px; }

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { githubStackGroups, githubStackPlace, githubStackProgress, githubStackEntryState } = require('../public/github-stacks');
+const { githubStackGroups, githubStackPlace, githubStackProgress, githubStackEntryState, githubPlanGroups } = require('../public/github-stacks');
 const { shapeStack } = require('../github-tracker');
 
 const REPO = 'MoveLab-Studio/Web';
@@ -47,4 +47,14 @@ test('progress counts merged PRs and names the one that lands next', () => {
   const p = githubStackProgress(stack);
   assert.deepEqual([p.total, p.merged, p.open, p.closed, p.next.number], [3, 1, 2, 0, 20]);
   assert.deepEqual(stack.entries.map(githubStackEntryState), ['merged', 'open', 'draft']);
+});
+
+test('the PRs of one plan are drawn together where the first of them was, in their order', () => {
+  const map = { key: 'o/r#1', title: 'Map' };
+  const planOf = (i) => (i.n % 2 ? map : null);
+  const rows = githubPlanGroups([{ n: 2 }, { n: 1 }, { n: 4 }, { n: 3 }, { n: 5 }], planOf);
+  assert.deepEqual(rows.map(r => r.plan ? `plan:${r.items.map(i => i.n).join(',')}` : r.item.n), [2, 'plan:1,3,5', 4]);
+  assert.deepEqual(githubPlanGroups([{ n: 1 }, { n: 2 }], planOf).map(r => r.item.n), [1, 2]);
+  // One stack of several PRs is a plan's block too.
+  assert.equal(githubPlanGroups([{ n: 1, prs: 3 }], planOf, i => i.prs || 1)[0].plan, map);
 });

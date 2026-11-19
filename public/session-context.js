@@ -248,6 +248,8 @@ async function readSessionProjectPlans() {
   }
   sessionProjectPlans.index = index;
   refreshSidebarContextLabels();
+  // The GitHub tab groups its PRs by these plans too.
+  if (typeof renderGithubViewList === 'function' && activeTab === 'github') renderGithubViewList();
   if (activeSessionId) renderSessionContextHeader();
 }
 
@@ -258,9 +260,8 @@ function projectForMap(mapKey) {
 }
 
 function sessionPlanLabel(title) {
-  // "[Member plans] Wayfinder: Myrow members' own training plans", "… (wayfinder map)": the words that name it.
-  const short = String(title || '').replace(/^\[[^\]]*\]\s*/, '').replace(/^(wayfinder( map)?|build plan):\s*/i, '').replace(/\s*\(wayfinder map\)$/i, '');
-  return `Plan: ${short.length > 60 ? `${short.slice(0, 60)}…` : short}`;
+  // The name as the projects overview shows it; the row ends it in an ellipsis.
+  return `Plan: ${String(title || '')}`;
 }
 
 /**
@@ -297,7 +298,7 @@ function sessionPlanContext(sessionId, contexts = sessionContexts(sessionId)) {
     if (!plan) continue;
     const project = projectForMap(plan.key);
     return {
-      kind: 'map', key: `map:${plan.key.toLowerCase()}`, label: sessionPlanLabel(plan.title),
+      kind: 'map', key: `map:${plan.key.toLowerCase()}`, label: sessionPlanLabel(project?.name || plan.title),
       title: `${plan.key}: ${plan.title}\nThe map ${c.label} is a ticket of${project ? '' : '; opens on GitHub'}`,
       open: () => {
         if (!project) { window.api.openExternal(plan.url); return; }

@@ -62,6 +62,35 @@ function githubStackEntryState(entry) {
   return entry.state === 'MERGED' ? 'merged' : entry.state === 'CLOSED' ? 'closed' : entry.isDraft ? 'draft' : 'open';
 }
 
+/**
+ * A list's rows with the PRs of one plan together, like githubStackGroups:
+ * the block sits where its first PR was and keeps their order. `planOf(item)`
+ * gives { key, title, … } or null. A plan with one PR in the list stays a row;
+ * `size(item)` says how many PRs an item is (a stack is several).
+ * Returns [{ item } | { plan, items }].
+ */
+function githubPlanGroups(items, planOf, size = () => 1) {
+  const plans = items.map(planOf);
+  const members = new Map();
+  items.forEach((item, i) => {
+    const key = plans[i]?.key?.toLowerCase();
+    if (!key) return;
+    if (!members.has(key)) members.set(key, []);
+    members.get(key).push(item);
+  });
+  const placed = new Set();
+  const rows = [];
+  items.forEach((item, i) => {
+    const key = plans[i]?.key?.toLowerCase();
+    const group = key ? members.get(key) : null;
+    if (!group || group.reduce((n, g) => n + size(g), 0) < 2) { rows.push({ item }); return; }
+    if (placed.has(key)) return;
+    placed.add(key);
+    rows.push({ plan: plans[i], items: group });
+  });
+  return rows;
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { githubStackKey, githubStackGroups, githubStackPlace, githubStackProgress, githubStackEntryState };
+  module.exports = { githubStackKey, githubStackGroups, githubStackPlace, githubStackProgress, githubStackEntryState, githubPlanGroups };
 }

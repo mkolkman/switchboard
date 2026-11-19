@@ -16,7 +16,7 @@ const githubViewContent = document.getElementById('github-content');
 const githubViewer = document.getElementById('github-viewer');
 const GITHUB_VIEW_REFRESH_MS = 2 * 60 * 1000;
 
-const githubViewState = { queues: null, queuesError: null, foldedStacks: new Set(), mine: null, review: null, closed: null, error: null, loading: false, fetchedAt: null, timer: null, filter: null, foldedByHand: new Set(), reviewedByMe: new Map() };
+const githubViewState = { foldedPlans: new Set(), queues: null, queuesError: null, foldedStacks: new Set(), mine: null, review: null, closed: null, error: null, loading: false, fetchedAt: null, timer: null, filter: null, foldedByHand: new Set(), reviewedByMe: new Map() };
 // GitHub's search lags a review behind: a PR you just reviewed stays out of
 // Review requested this long, unless asked again since.
 const GITHUB_VIEW_REVIEWED_MS = 10 * 60 * 1000;
@@ -171,7 +171,46 @@ function githubViewRow(item, selectedKey) {
  * someone else's) are short rows in it, so the chain has no holes.
  */
 function githubViewRows(items, selectedKey) {
-  return githubStackGroups(items).map(g => g.item ? githubViewRow(g.item, selectedKey) : githubViewStack(g, selectedKey)).join('');
+  // Stacks first, then the plans around them: a stack in a plan stays a chain in its block.
+  const rows = githubStackGroups(items);
+  // A stack's plan is that of any of its PRs: its top one need not be a ticket of the map.
+  const planOf = (row) => (row.item ? githubViewPlanOf(row.item) : row.items.map(githubViewPlanOf).find(Boolean) || null);
+  const drawRow = (row) => (row.item ? githubViewRow(row.item, selectedKey) : githubViewStack(row, selectedKey));
+  return githubPlanGroups(rows, planOf, (row) => (row.item ? 1 : row.items.length)).map(g => (g.plan ? githubViewPlan(g, selectedKey, drawRow) : drawRow(g.item))).join('');
+}
+
+/**
+ * The plan a PR is in: the open wayfinder map whose ticket it works on (the
+ * map plans this tab reads), else the project plan that lists it
+ * (session-context.js). { key, title, url, project } or null.
+ */
+function githubViewPlanOf(item) {
+  // In several maps (one names the other's PR): the map in the PR's own repo.
+  const maps = item.mapPlans || [];
+  const map = maps.find(m => m.key.toLowerCase().startsWith(`${item.repo.toLowerCase()}#`)) || maps[0];
+  if (map) {
+    const project = typeof projectForMap === 'function' ? projectForMap(map.key) : null;
+    return { key: map.key, title: project?.name || map.title, url: map.url, project };
+  }
+  const project = typeof sessionProjectPlanFor === 'function' ? sessionProjectPlanFor(`${item.repo}#${item.number}`) : null;
+  return project ? { key: project.githubRefs[0], title: project.name, url: '', project } : null;
+}
+
+/** A plan's PRs as one foldable block: its name, how many, and a way to the plan itself. */
+function githubViewPlan({ plan, items: rows }, selectedKey, drawRow) {
+  const key = plan.key.toLowerCase();
+  const open = !githubViewState.foldedPlans.has(key);
+  const prs = rows.reduce((n, r) => n + (r.item ? 1 : r.items.length), 0);
+  // The plan's name as the projects overview shows it: the project's, else the map's title.
+  const name = String(plan.title || plan.key);
+  const icon = typeof SESSION_CONTEXT_ICONS !== 'undefined' ? SESSION_CONTEXT_ICONS.map() : '';
+  return `<div class="ghv-plan${open ? '' : ' ghv-plan--shut'}">
+      <div class="ghv-plan-h" data-plan="${escapeHtml(key)}" title="${escapeHtml(`${plan.title}\n${prs} PRs in this list. Click to ${open ? 'fold' : 'unfold'}`)}">
+        <span class="ghv-fold${open ? '' : ' shut'}">${PICONS.chevronDown(9)}</span><span class="ghv-plan-icon">${icon}</span><span class="ghv-plan-name">${escapeHtml(name)}</span>
+        <span class="ghv-count">${prs}</span><span class="ws-flex"></span>
+        <button type="button" class="ghv-plan-open" data-plan-open="${escapeHtml(key)}" data-url="${escapeHtml(plan.url || '')}" title="${plan.project ? `Open ${escapeHtml(plan.project.name)}'s plan` : 'Open the map on GitHub'}">${PICONS.chevronRight(10)}</button></div>
+      ${open ? `<div class="ghv-plan-rows">${rows.map(drawRow).join('')}</div>` : ''}
+    </div>`;
 }
 
 function githubViewStack({ stack, items }, selectedKey) {
@@ -304,6 +343,22 @@ function renderGithubViewList() {
       const folded = githubViewState.foldedStacks;
       if (folded.has(h.dataset.stack)) folded.delete(h.dataset.stack); else folded.add(h.dataset.stack);
       renderGithubViewList();
+    };
+  });
+  githubViewContent.querySelectorAll('.ghv-plan-h').forEach(h => {
+    h.onclick = (e) => {
+      if (e.target.closest('[data-plan-open]')) return;
+      const folded = githubViewState.foldedPlans;
+      if (folded.has(h.dataset.plan)) folded.delete(h.dataset.plan); else folded.add(h.dataset.plan);
+      renderGithubViewList();
+    };
+  });
+  githubViewContent.querySelectorAll('[data-plan-open]').forEach(btn => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      const project = typeof projectForMap === 'function' ? projectForMap(btn.dataset.planOpen) : null;
+      if (project) openProjectAt(project, 'plan');
+      else if (btn.dataset.url) window.api.openExternal(btn.dataset.url);
     };
   });
   githubViewContent.querySelectorAll('.ghq-entry').forEach(row => {
