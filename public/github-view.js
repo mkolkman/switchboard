@@ -143,6 +143,8 @@ async function loadGithubMapPlans() {
   githubViewState.mapPlans = result.plans || {};
   applyGithubMapPlans();
   renderGithubViewList();
+  // The Sessions tab's plan labels read them too (session-context.js).
+  if (typeof refreshSidebarContextLabels === 'function') refreshSidebarContextLabels();
 }
 
 function applyGithubMapPlans() {

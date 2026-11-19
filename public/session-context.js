@@ -92,7 +92,7 @@ function openGithubContext(key, { project = null, item = null, url = '' } = {}) 
  * Everything a session works on, in breadcrumb order:
  * [{ kind, key, label, title, open, detected? }], project first.
  */
-function sessionContexts(sessionId) {
+function sessionContexts(sessionId, { withPlan = false } = {}) {
   const session = sessionMap.get(sessionId) || openSessions.get(sessionId)?.session || null;
   const out = [];
   const seen = new Set();
@@ -140,6 +140,11 @@ function sessionContexts(sessionId) {
   // Only for sessions open in this run: reading every listed session's branch would be a flood.
   const branchPr = session && openSessions.has(sessionId) ? sessionBranchPr(sessionId) : null;
   if (branchPr) push({ kind: 'pr', key: branchPr.key.toLowerCase(), ref: branchPr.key, label: `PR #${branchPr.number}`, title: `${branchPr.key}: ${branchPr.title}\nThe PR of the branch this session works on`, detected: true, open: () => openGithubContext(branchPr.key, { url: branchPr.url, ...prInProject(branchPr.key) }) });
+  // The map its PR or issue is a ticket of; its own project's plan is the project crumb already.
+  if (withPlan) {
+    const plan = sessionPlanContext(sessionId, out);
+    if (plan && !plan.ownProject) push(plan);
+  }
   return out;
 }
 
@@ -164,6 +169,134 @@ function openGrafanaLogs(platform) {
   grafanaViewState.selected = { kind: 'logs', id: null };
   if (tab && activeTab !== 'grafana') tab.click();
   else selectGrafana({ kind: 'logs', id: null });
+}
+
+// --- The plan a session belongs to: its project's, or the map its PR or issue is a ticket of ---
+
+/**
+ * The open wayfinder maps a PR or issue is a ticket of, as the GitHub tab read
+ * them (github-view.js). Not read here: that reads every map's tracker in each
+ * repo, too much for a label.
+ */
+function sessionMapPlansFor(key) {
+  return (typeof githubViewState !== 'undefined' ? githubViewState.mapPlans?.[key.toLowerCase()] : null) || [];
+}
+
+// Every project plan's issues and PRs → that project. Mostly from the plans
+// already read (a project's Plan tab keeps its tracker in githubTabState); the
+// rest once per run of the app, one plan at a time: a plan's tracker costs
+// GitHub some 27 points, too much to read again for a label.
+const sessionProjectPlans = { index: new Map(), read: false, live: null, liveAt: 0 };
+
+function sessionProjectPlanFor(key) {
+  if (!sessionProjectPlans.read) { sessionProjectPlans.read = true; setTimeout(readSessionProjectPlans, 3000); }
+  const k = key.toLowerCase();
+  return sessionLivePlanIndex().get(k) || sessionProjectPlans.index.get(k) || null;
+}
+
+/** The plans the app has open now, indexed again at most every few seconds. */
+function sessionLivePlanIndex() {
+  if (sessionProjectPlans.live && Date.now() - sessionProjectPlans.liveAt < 5000) return sessionProjectPlans.live;
+  const index = new Map();
+  for (const project of (cachedProjectTreeAll?.projects || []).filter(p => p.githubRefs?.length)) {
+    for (const ref of project.githubRefs) indexPlanItems(index, project, githubTabState(project.id).results.get(ref));
+  }
+  sessionProjectPlans.live = index;
+  sessionProjectPlans.liveAt = Date.now();
+  return index;
+}
+
+function indexPlanItems(index, project, result) {
+  for (const item of result?.items || []) {
+    if (item.number && !index.has(`${item.repo}#${item.number}`.toLowerCase())) index.set(`${item.repo}#${item.number}`.toLowerCase(), project);
+    for (const pr of item.pullRequests || []) if (!index.has(`${pr.repo}#${pr.number}`.toLowerCase())) index.set(`${pr.repo}#${pr.number}`.toLowerCase(), project);
+  }
+}
+
+async function readSessionProjectPlans() {
+  const projects = (cachedProjectTreeAll?.projects || []).filter(p => p.githubRefs?.length);
+  // Asked before the projects were known: try again in a while.
+  if (!projects.length) { setTimeout(readSessionProjectPlans, 5000); return; }
+  const index = new Map();
+  // One plan at a time, skipping the ones open already: all at once trips GitHub's limit on bursts.
+  for (const project of projects) {
+    for (const ref of project.githubRefs) {
+      if (githubTabState(project.id).results.get(ref)) continue;
+      const result = await window.api.getGithubTracker(ref).catch(() => null);
+      if (result && !result.error) indexPlanItems(index, project, result);
+    }
+  }
+  sessionProjectPlans.index = index;
+  refreshSidebarContextLabels();
+  if (activeSessionId) renderSessionContextHeader();
+}
+
+/** The project made from a map, when there is one. */
+function projectForMap(mapKey) {
+  const k = mapKey.toLowerCase();
+  return (cachedProjectTreeAll?.projects || []).find(p => (p.githubRefs || []).some(r => String(r).toLowerCase() === k)) || null;
+}
+
+function sessionPlanLabel(title) {
+  // "[Member plans] Wayfinder: Myrow members' own training plans", "… (wayfinder map)": the words that name it.
+  const short = String(title || '').replace(/^\[[^\]]*\]\s*/, '').replace(/^(wayfinder( map)?|build plan):\s*/i, '').replace(/\s*\(wayfinder map\)$/i, '');
+  return `Plan: ${short.length > 28 ? `${short.slice(0, 28)}…` : short}`;
+}
+
+/**
+ * The plan a session belongs to, as a context: the GitHub plan of the
+ * project it was started in, else the wayfinder map whose ticket its PR or
+ * issue is. Null for none. `ownProject` says it is the session's own project.
+ */
+function sessionPlanContext(sessionId, contexts = sessionContexts(sessionId)) {
+  const session = sessionMap.get(sessionId) || openSessions.get(sessionId)?.session || null;
+  const owner = session && typeof projectForSession === 'function' ? projectForSession(session) : null;
+  // Only a project the session was started in: one whose folder it merely runs in is no plan of it.
+  if (owner && !owner.byCwd && owner.project.githubRefs?.length) {
+    const project = owner.project;
+    return { kind: 'map', key: `map:${project.githubRefs[0].toLowerCase()}`, ownProject: true, label: sessionPlanLabel(project.name), title: `Plan of ${project.name}`, open: () => openProjectAt(project, 'plan') };
+  }
+  const works = contexts.filter(c => c.kind === 'pr' || c.kind === 'issue');
+  // The plan of a project that lists its PR or issue.
+  for (const c of works) {
+    const project = sessionProjectPlanFor(c.ref || c.key);
+    if (!project) continue;
+    return {
+      kind: 'map', key: `map:${project.githubRefs[0].toLowerCase()}`, label: sessionPlanLabel(project.name),
+      title: `Plan of ${project.name}\n${c.label} is in it`,
+      open: () => {
+        const at = prInProject(c.ref || c.key);
+        if (at.project?.id === project.id) openGithubContext(c.ref || c.key, at);
+        else openProjectAt(project, 'plan');
+      },
+    };
+  }
+  // Else the open wayfinder map it is a ticket of.
+  for (const c of works) {
+    const plan = sessionMapPlansFor(c.ref || c.key)[0];
+    if (!plan) continue;
+    const project = projectForMap(plan.key);
+    return {
+      kind: 'map', key: `map:${plan.key.toLowerCase()}`, label: sessionPlanLabel(plan.title),
+      title: `${plan.key}: ${plan.title}\nThe map ${c.label} is a ticket of${project ? '' : '; opens on GitHub'}`,
+      open: () => {
+        if (!project) { window.api.openExternal(plan.url); return; }
+        const at = prInProject(c.ref || c.key);
+        if (at.project?.id === project.id) openGithubContext(c.ref || c.key, at);
+        else openProjectAt(project, 'plan');
+      },
+    };
+  }
+  return null;
+}
+
+/** A session row's plan label (sidebar.js), beside its context label. */
+function sessionPlanChip(el, sessionId) {
+  const ctx = sessionPlanContext(sessionId);
+  el.innerHTML = ctx ? sessionContextInner(ctx, null) : '';
+  el.className = `session-ctx${ctx ? ' session-ctx--map' : ''}`;
+  el.title = ctx ? `${ctx.title}\nClick to open` : '';
+  el.onclick = ctx ? (e) => { e.stopPropagation(); ctx.open(); } : null;
 }
 
 const SESSION_CONTEXT_RANK = ['ticket', 'pr', 'issue', 'alert', 'error', 'logs', 'plan'];
@@ -534,6 +667,8 @@ const SESSION_CONTEXT_ICONS = {
   ticket: () => '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v12H8l-4 4z"/></svg>',
   alert: () => '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20z"/><path d="M12 10v4"/><path d="M12 17h.01"/></svg>',
   logs: () => PICONS.list(11),
+  // A folded map: the plan a session belongs to.
+  map: () => '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15"/><path d="M15 6v15"/></svg>',
 };
 
 // A PR's and a ticket's icon by status, coloured by ctx-state--… (style.css).
@@ -556,7 +691,7 @@ function renderSessionContextHeader() {
   if (!terminalHeaderContext) return;
   const id = activeSessionId;
   if (!id) { terminalHeaderContext.innerHTML = ''; terminalHeaderContext.style.display = 'none'; return; }
-  const contexts = sessionContexts(id);
+  const contexts = sessionContexts(id, { withPlan: true });
   const origin = sessionOrigins.get(id);
   const split = sessionSplitActive();
   // Beside its page the origin is already in view: no back button then.
@@ -600,6 +735,7 @@ function sessionContextChip(el, sessionId) {
 
 function refreshSidebarContextLabels() {
   document.querySelectorAll('.session-ctx[data-ctx-session]').forEach(el => sessionContextChip(el, el.dataset.ctxSession));
+  document.querySelectorAll('.session-ctx[data-plan-session]').forEach(el => sessionPlanChip(el, el.dataset.planSession));
   if (typeof renderSidebarRail === 'function') renderSidebarRail();
 }
 

@@ -202,7 +202,7 @@ async function openMapsIn(repos) {
 
 /**
  * The GitHub tab's plans: every open map in the repos of its PRs, and per PR
- * the maps whose tickets it works on: { maps: [plan], plans: { "owner/repo#n"
+ * (and per ticket) the maps whose tickets it works on: { maps: [plan], plans: { "owner/repo#n"
  * (lower case): [plan] } }. A map lists its tickets in its text rather than
  * as sub-issues, and its PRs often close no issue, so a PR's own links do not
  * lead to it; the map's tracker does.
@@ -225,11 +225,11 @@ function getMapPlans({ repos = [], force = false } = {}) {
         if (!tracker || tracker.error) tracker = await read(true);
         if (!tracker || tracker.error) { missed = true; continue; }
         const plan = { key: map.key, number: map.number, title: map.title, url: map.url };
+        const add = (key) => { if (!(plans[key] || []).some(p => p.key === plan.key)) plans[key] = [...(plans[key] || []), plan]; };
         for (const item of tracker.items || []) {
-          for (const pr of item.pullRequests || []) {
-            const key = `${pr.repo}#${pr.number}`.toLowerCase();
-            if (!(plans[key] || []).some(p => p.key === plan.key)) plans[key] = [...(plans[key] || []), plan];
-          }
+          // The ticket itself too, for a session started on the issue.
+          if (item.number) add(`${item.repo}#${item.number}`.toLowerCase());
+          for (const pr of item.pullRequests || []) add(`${pr.repo}#${pr.number}`.toLowerCase());
         }
       }
     };

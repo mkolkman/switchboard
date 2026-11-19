@@ -1147,6 +1147,11 @@ function buildSessionItem(session) {
     ctxEl.dataset.ctxSession = session.sessionId;
     sessionContextChip(ctxEl, session.sessionId);
     metaEl.appendChild(ctxEl);
+    // And the plan it belongs to.
+    const planEl = document.createElement('span');
+    planEl.dataset.planSession = session.sessionId;
+    sessionPlanChip(planEl, session.sessionId);
+    metaEl.appendChild(planEl);
   }
 
   // Action buttons container
