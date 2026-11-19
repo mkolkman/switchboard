@@ -46,6 +46,10 @@ const helpscoutViewState = {
   generating: null, // a draft session at work: { conversation, session, state }
   generated: null, // its reply, on its way into the box: { conversation, text }
   draftExtras: new Map(), // conversation id → the extra info typed for Claude
+  fields: new Map(), // "conversation:field" → what is typed in To, Cc, Bcc and the forward's fields, kept across repaints
+  htmlShown: new Map(), // message id → its own HTML once read, or null while it is read ("Show original formatting")
+  customerEdit: null, // the customer form while it is open: { conversation, email, name }
+  search: { q: '', results: null, total: null, loading: false, error: null },
   inboxGen: 0, // bumped when the app changes, so an inbox read from the old app is dropped
   app: null, // the app Settings picks, before the inbox says so (helpscoutApp)
   seen: null, // conversation id → its key when last opened (helpscout-new.js), or null before the first load
@@ -119,7 +123,7 @@ function helpscoutBackendChanged(backend) {
   if (typeof sessionCtxTickets !== 'undefined') sessionCtxTickets.clear();
   // A read still on its way is the old app's: drop it (loadHelpscoutView), and read anew.
   s.inboxGen++;
-  Object.assign(s, { seen: null, seenFor: null, inbox: null, error: null, loading: false, mailbox: null, selectedId: null, conversation: null, convError: null, notice: null, generating: null, generated: null });
+  Object.assign(s, { search: { q: '', results: null, total: null, loading: false, error: null }, seen: null, seenFor: null, inbox: null, error: null, loading: false, mailbox: null, selectedId: null, conversation: null, convError: null, notice: null, generating: null, generated: null });
   // Ticket chips on sessions now open here or on the web (session-context.js).
   if (typeof refreshSessionContextViews === 'function') refreshSessionContextViews(activeSessionId);
   if (activeTab === 'helpscout') { showHelpscoutView(); }
@@ -172,7 +176,7 @@ setInterval(() => { if (activeTab !== 'helpscout') loadHelpscoutView({ quiet: tr
 
 async function openHelpscoutConversation(id, { quiet = false } = {}) {
   const s = helpscoutViewState;
-  if (s.selectedId !== id) { s.conversation = null; s.notice = null; s.composer = 'reply'; }
+  if (s.selectedId !== id) { s.conversation = null; s.notice = null; s.composer = 'reply'; s.customerEdit = null; }
   s.selectedId = id;
   helpscoutMarkSeen(id);
   s.convLoading = true;
@@ -214,14 +218,100 @@ function helpscoutSendStatus() {
 }
 
 /** Sends the reply box to the customer, after a confirm; an existing draft is the one sent (helpscout.js sendReply). */
-async function sendHelpscoutReplyNow(c, draft, text, status) {
+async function sendHelpscoutReplyNow(c, draft, text, status, rcpt = null) {
   if (!text.trim()) return;
-  const to = c.customer.name ? `${c.customer.name} <${c.customer.email}>` : c.customer.email;
-  if (!confirm(`Send this reply to ${to} now?\n\n#${c.number}: ${c.subject}\nThe conversation is then set to ${status}.`)) return;
-  if (await helpscoutViewWrite('send', () => window.api.sendHelpscoutReply(c.id, { threadId: draft?.id || null, text, status }), 'Reply sent.')) {
+  const to = rcpt ? rcpt.to.join(', ') : c.customer.name ? `${c.customer.name} <${c.customer.email}>` : c.customer.email;
+  if (rcpt && !rcpt.to.length) { helpscoutViewState.notice = { bad: true, text: 'Fill in who the reply goes to.' }; renderHelpscoutViewMain(); return; }
+  const copies = rcpt ? [rcpt.cc.length ? `Cc: ${rcpt.cc.join(', ')}` : '', rcpt.bcc.length ? `Bcc: ${rcpt.bcc.join(', ')}` : ''].filter(Boolean).join('\n') : '';
+  if (!confirm(`Send this reply to ${to} now?${copies ? `\n${copies}` : ''}\n\n#${c.number}: ${c.subject}\nThe conversation is then set to ${status}.`)) return;
+  if (await helpscoutViewWrite('send', () => window.api.sendHelpscoutReply(c.id, { threadId: draft?.id || null, text, status, ...(rcpt || {}) }), 'Reply sent.')) {
+    helpscoutClearFields(c.id);
     helpscoutViewState.composerKept = null;
     renderHelpscoutViewMain();
   }
+}
+
+// --- To, Cc, Bcc and the forward's fields (Support Desk) ---
+
+/** What is typed in a field of this conversation, else `fallback`. */
+function helpscoutField(convId, name, fallback = '') {
+  const key = `${convId}:${name}`;
+  return helpscoutViewState.fields.has(key) ? helpscoutViewState.fields.get(key) : fallback;
+}
+
+function helpscoutClearFields(convId) {
+  for (const key of [...helpscoutViewState.fields.keys()]) if (key.startsWith(`${convId}:`)) helpscoutViewState.fields.delete(key);
+}
+
+/** Who a reply goes to: as typed, else the draft's, else Support Desk's defaults. */
+function helpscoutReplyRecipients(c) {
+  const saved = c.drafts?.reply?.to?.length ? c.drafts.reply : { to: c.replyTo?.to || [], cc: c.replyTo?.cc || [], bcc: [] };
+  const line = (name, list) => helpscoutField(c.id, name, (list || []).join(', '));
+  return { to: line('to', saved.to), cc: line('cc', saved.cc), bcc: line('bcc', saved.bcc) };
+}
+
+const helpscoutRecipientLists = (r) => ({ to: helpscoutAddressList(r.to), cc: helpscoutAddressList(r.cc), bcc: helpscoutAddressList(r.bcc) });
+
+function helpscoutAddressRow(label, name, value, hint = '') {
+  return `<label class="hsv-rcpt"><span class="hsv-rcpt-l">${label}</span><input type="text" class="hsv-rcpt-input" data-field="${name}" value="${hsvAttr(value)}" spellcheck="false" autocomplete="off" placeholder="${hsvAttr(hint)}"></label>`;
+}
+
+const HELPSCOUT_FORWARD_NOTICE = (c, me) => `Hi${c.customer.name ? ` ${c.customer.name.split(' ')[0]}` : ''},\n\nWe have passed your question on to the right support team. They will get back to you directly.\n\nBest regards,\n${(me || '').split(' ')[0]}`;
+
+/** Suggestions under an address field while typing; ↑ ↓ and Enter or Tab pick one. */
+function bindHelpscoutAddressInput(input, purpose) {
+  const holder = input.closest('.hsv-rcpt');
+  let list = [];
+  let index = 0;
+  let timer = null;
+  let asked = 0;
+  const close = () => { holder.querySelector('.hsv-addr-pop')?.remove(); list = []; };
+  const pick = (a) => {
+    input.value = helpscoutReplaceLastAddress(input.value, a.value);
+    input.dispatchEvent(new Event('input'));
+    close();
+    input.focus();
+  };
+  const paint = () => {
+    holder.querySelector('.hsv-addr-pop')?.remove();
+    if (!list.length) return;
+    const box = document.createElement('div');
+    box.className = 'hsv-mention hsv-addr-pop';
+    box.innerHTML = list.map((a, i) => `<button type="button" class="hsv-mention-row${i === index ? ' active' : ''}" data-i="${i}"><span>${escapeHtml(a.label)}</span>${a.hint ? `<span class="gh-muted">${escapeHtml(a.hint)}</span>` : ''}</button>`).join('');
+    box.querySelectorAll('.hsv-mention-row').forEach(row => { row.onmousedown = (e) => { e.preventDefault(); pick(list[Number(row.dataset.i)]); }; });
+    holder.appendChild(box);
+  };
+  input.addEventListener('input', (e) => {
+    if (!e.isTrusted) return;
+    clearTimeout(timer);
+    const q = helpscoutLastAddressToken(input.value);
+    if (q.length < 2) { close(); return; }
+    timer = setTimeout(async () => {
+      const ask = ++asked;
+      const result = await window.api.suggestHelpscoutAddresses(q, purpose).catch(() => null);
+      if (ask !== asked || document.activeElement !== input) return;
+      const typed = new Set(helpscoutAddressList(input.value).map(a => a.toLowerCase()));
+      list = (result?.addresses || []).filter(a => !typed.has(String(a.value).toLowerCase())).slice(0, 8);
+      index = 0;
+      paint();
+    }, 180);
+  });
+  input.addEventListener('blur', () => setTimeout(close, 120));
+  input.addEventListener('keydown', (e) => {
+    if (!list.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      index = (index + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length;
+      paint();
+    } else if (e.key === 'Enter' || e.key === 'Tab') {
+      e.preventDefault();
+      pick(list[index]);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    }
+  });
 }
 
 // --- Sessions ---
@@ -412,10 +502,12 @@ async function helpscoutSetSuggestion(sid, status) {
 function helpscoutViewRow(c, selectedId, isNew = false) {
   const who = c.group === 'assigned' && c.assignee ? c.assignee.name : c.customer.name || c.customer.email;
   const ago = helpscoutAgo(c.group === 'closed' || c.group === 'spam' ? c.updatedAt : c.waitingSince || c.updatedAt);
-  return `<div class="ghv-row${c.id === selectedId ? ' selected' : ''}${isNew ? ' hsv-row--new' : ''}" data-conv="${c.id}" title="${hsvAttr(`${isNew ? 'New since you last opened it\n' : ''}#${c.number} ${c.subject}\n${c.preview}`)}">
-      <div class="ghv-row-title">${escapeHtml(c.subject)}</div>
+  // A teal dot: waiting for an answer from us (Active), as in Support Desk's list.
+  const waiting = c.status === 'active' && c.group !== 'closed' && c.group !== 'spam';
+  return `<div class="ghv-row${c.id === selectedId ? ' selected' : ''}${isNew ? ' hsv-row--new' : ''}" data-conv="${c.id}" title="${hsvAttr(`${isNew ? 'New since you last opened it\n' : ''}${waiting ? 'Waiting for us\n' : ''}#${c.number} ${c.subject}\n${c.preview}`)}">
+      <div class="ghv-row-title">${waiting ? '<span class="hsv-waiting"></span>' : ''}${escapeHtml(c.subject)}</div>
       <div class="ghv-row-meta"><span class="ghv-row-ref">#${c.number}</span><span class="ghv-row-author">${escapeHtml(who)}</span>
-        ${c.status === 'pending' ? '<span class="hsv-pending">pending</span>' : ''}<span class="ws-flex"></span><span class="gh-muted">${escapeHtml(ago)}</span></div>
+        ${c.status === 'pending' ? '<span class="hsv-pending">pending</span>' : ''}${(c.tags || []).slice(0, 2).map(t => `<span class="hsv-tag hsv-tag--row">${escapeHtml(t)}</span>`).join('')}<span class="ws-flex"></span><span class="gh-muted">${escapeHtml(ago)}</span></div>
     </div>`;
 }
 
@@ -442,15 +534,38 @@ function renderHelpscoutViewList() {
   }).join('');
   const toLog = (inbox?.suggestions || []).filter(x => x.status === 'open');
   const mailboxes = inbox?.mailboxes || [];
+  const canSearch = !!inbox?.features?.search;
+  const open = convs.filter(c => c.group !== 'closed' && c.group !== 'spam');
+  const oldest = helpscoutOldestWaiting(open);
+  const sr = s.search;
+  const results = canSearch && sr.q && (sr.results || sr.loading || sr.error)
+    ? `<div class="ghv-section"><div class="ghv-section-h">Results<span class="ghv-count">${sr.loading ? '…' : sr.total ?? (sr.results || []).length}</span></div>
+        ${sr.error ? `<div class="ghv-empty gh-error">${escapeHtml(sr.error)}</div>` : sr.loading ? '<div class="ghv-empty">Searching…</div>'
+          : (sr.results || []).length ? sr.results.filter(c => !s.mailbox || c.mailboxId === s.mailbox).map(c => helpscoutViewRow(c, s.selectedId, fresh.has(c.id))).join('') : '<div class="ghv-empty">Nothing found.</div>'}</div>`
+    : '';
+  // A repaint must not take the search field's focus or caret.
+  const focused = document.activeElement?.id === 'hsv-search' ? { at: document.activeElement.selectionStart } : null;
   helpscoutViewContent.innerHTML = `
     <div class="ghv-head"><span class="ghv-head-title">${escapeHtml(helpscoutApp())}</span><span class="ws-flex"></span>
       <span class="gh-muted">${status}</span>
       <button type="button" class="ws-ghost ws-ghost--sm" id="hsv-refresh" title="Read ${hsvAttr(helpscoutApp())} again">${PICONS.refresh(12)}</button></div>
+    ${inbox ? `<div class="hsv-summary">${open.length} open ${open.length === 1 ? 'ticket' : 'tickets'}${oldest ? ` · oldest waiting ${escapeHtml(helpscoutWaitedFor(oldest))}` : ''}</div>` : ''}
+    ${canSearch ? `<div class="hsv-search"><input type="search" id="hsv-search" value="${hsvAttr(sr.q)}" placeholder="Search number, subject, customer, text" spellcheck="false"></div>` : ''}
     ${mailboxes.length > 1 ? `<div class="hsv-mailboxes">${[{ id: null, name: 'All' }, ...mailboxes].map(m => `<button type="button" class="ws-ghost ws-ghost--sm${s.mailbox === m.id ? ' active' : ''}" data-mailbox="${m.id ?? ''}">${escapeHtml(m.name)}</button>`).join('')}</div>` : ''}
     ${s.error ? `<div class="ghv-empty gh-error">${escapeHtml(s.error)}</div>` : ''}
-    ${groups}
+    ${results || groups}
     ${toLog.length ? `<div class="ghv-section"><div class="ghv-section-h" title="Suggestions the customer-support skill saved to log later">To log<span class="ghv-count">${toLog.length}</span></div>${toLog.map(helpscoutSuggestionRow).join('')}</div>` : ''}`;
   helpscoutViewContent.querySelector('#hsv-refresh').onclick = () => loadHelpscoutView();
+  const search = helpscoutViewContent.querySelector('#hsv-search');
+  if (search) {
+    if (focused) { search.focus(); search.setSelectionRange(focused.at, focused.at); }
+    // Enter searches every folder, as on Support Desk; an empty field shows the folders again.
+    search.onkeydown = (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); runHelpscoutSearch(search.value); }
+      if (e.key === 'Escape' && search.value) { e.preventDefault(); e.stopPropagation(); search.value = ''; runHelpscoutSearch(''); }
+    };
+    search.oninput = () => { if (!search.value) runHelpscoutSearch(''); };
+  }
   helpscoutViewContent.querySelectorAll('[data-mailbox]').forEach(btn => {
     btn.onclick = () => { s.mailbox = btn.dataset.mailbox ? Number(btn.dataset.mailbox) : null; renderHelpscoutViewList(); };
   });
@@ -460,6 +575,18 @@ function renderHelpscoutViewList() {
   helpscoutViewContent.querySelectorAll('[data-conv]').forEach(row => { row.onclick = () => openHelpscoutConversation(Number(row.dataset.conv)); });
   helpscoutViewContent.querySelectorAll('[data-sug-conv]').forEach(row => { row.onclick = () => openHelpscoutConversation(Number(row.dataset.sugConv)); });
   if (typeof renderSidebarRail === 'function') renderSidebarRail();
+}
+
+async function runHelpscoutSearch(q) {
+  const s = helpscoutViewState;
+  const query = String(q || '').trim();
+  s.search = { q: query, results: null, total: null, loading: !!query, error: null };
+  renderHelpscoutViewList();
+  if (!query) return;
+  const result = await window.api.searchHelpscout(query).catch(err => ({ error: err?.message || String(err) }));
+  if (s.search.q !== query) return;
+  s.search = { q: query, results: result?.conversations || [], total: result?.total ?? null, loading: false, error: result?.error || null };
+  renderHelpscoutViewList();
 }
 
 // --- One conversation ---
@@ -496,14 +623,27 @@ function fitHelpscoutEmails(root) {
   }
 }
 
+/** "to a@x.co · cc b@y.co · bcc c@z.co" under a message's header. */
+function helpscoutRecipientsLine(t) {
+  const parts = [['to', t.to], ['cc', t.cc], ['bcc', t.bcc]].filter(([, list]) => list?.length).map(([k, list]) => `<span class="hsv-rcpt-k">${k}</span> ${escapeHtml(list.join(', '))}`);
+  return parts.length ? `<div class="hsv-thread-rcpt">${parts.join(' · ')}</div>` : '';
+}
+
 function helpscoutThread(t) {
   if (t.type === 'lineitem') return `<div class="hsv-lineitem">${escapeHtml(t.action || '')} · ${escapeHtml(formatDate(new Date(t.createdAt)))}</div>`;
   const label = t.draft ? 'Draft reply' : t.byClaude ? 'Note by Claude' : HELPSCOUT_THREAD_LABELS[t.type] || t.type;
-  const kind = t.draft ? 'draft' : t.type === 'note' ? 'note' : t.type === 'customer' ? 'customer' : 'reply';
+  // Ours (a reply or forward) and the customer's look apart, as on Support Desk.
+  const kind = t.draft ? 'draft' : t.type === 'note' ? 'note' : t.type === 'customer' ? 'customer' : 'ours';
+  const shown = helpscoutViewState.htmlShown;
+  const original = t.hasHtml && shown.has(t.id);
+  const originalHtml = original ? shown.get(t.id) : null;
   return `<div class="hsv-thread hsv-thread--${kind}">
-      <div class="hsv-thread-h"><span class="hsv-thread-kind">${escapeHtml(label)}</span><span class="hsv-thread-from" title="${hsvAttr(t.fromEmail)}">${escapeHtml(t.from)}</span>
-        <span class="ws-flex"></span><span class="gh-muted">${t.createdAt ? escapeHtml(formatDate(new Date(t.createdAt))) : ''}</span></div>
-      ${t.html && isRichEmailHtml(t.html)
+      <div class="hsv-thread-h"><span class="hsv-thread-kind">${escapeHtml(label)}</span><span class="hsv-thread-from" title="${hsvAttr(t.fromEmail)}">${escapeHtml(t.from)}${t.byCustomer && t.fromEmail && t.fromEmail !== t.from ? ` <span class="gh-muted">${escapeHtml(t.fromEmail)}</span>` : ''}</span>
+        <span class="ws-flex"></span>${t.hasHtml ? `<button type="button" class="ws-ghost ws-ghost--sm hsv-html-toggle" data-html-toggle="${hsvAttr(t.id)}">${original ? 'Show as text' : 'Show original formatting'}</button>` : ''}<span class="gh-muted">${t.createdAt ? escapeHtml(formatDate(new Date(t.createdAt))) : ''}</span></div>
+      ${t.type !== 'note' ? helpscoutRecipientsLine(t) : ''}
+      ${original
+        ? (originalHtml ? `<iframe class="hsv-email" data-thread="${t.id}" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" style="height:${helpscoutEmailHeights.get(t.id) || 120}px" srcdoc="${hsvAttr(emailFrameDocument(originalHtml))}" title="${hsvAttr(`Email from ${t.from}`)}"></iframe>` : '<div class="hsv-thread-text gh-muted">Loading the original…</div>')
+        : t.html && isRichEmailHtml(t.html)
         ? `<iframe class="hsv-email" data-thread="${t.id}" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" style="height:${helpscoutEmailHeights.get(t.id) || 120}px" srcdoc="${hsvAttr(emailFrameDocument(t.html))}" title="${hsvAttr(`Email from ${t.from}`)}"></iframe>`
         : `<div class="hsv-thread-text">${helpscoutLinkify(t.text)}</div>`}
       ${t.attachments.length ? `<div class="hsv-attachments">${t.attachments.map(a => `<button type="button" class="hsv-att" data-att="${a.id}" title="${hsvAttr(helpscoutIsImage(a) ? 'Show the image' : 'Open in its app')}">${PICONS.file(11)}<span>${escapeHtml(a.name)}</span></button>`).join('')}</div>` : ''}
@@ -521,6 +661,43 @@ function helpscoutSuggestion(sug) {
           : '<button type="button" class="ws-ghost ws-ghost--sm" data-sug-act="open">Reopen</button>'}</div>
       <div class="hsv-sug-text">${helpscoutLinkify(sug.text)}</div>
     </div>`;
+}
+
+/** The customer, a Change button (another customer by hand) and their earlier tickets. */
+function helpscoutCustomerHtml(c) {
+  const s = helpscoutViewState;
+  const edit = s.customerEdit?.conversation === c.id ? s.customerEdit : null;
+  const prev = c.previous || [];
+  const who = edit
+    ? `<form class="hsv-cust-form" id="hsv-cust-form">
+        <input type="email" id="hsv-cust-email" class="hsv-rcpt-input" value="${hsvAttr(edit.email)}" placeholder="jane@example.com" spellcheck="false">
+        <input type="text" id="hsv-cust-name" class="hsv-rcpt-input" value="${hsvAttr(edit.name)}" placeholder="Name (optional)">
+        <button type="submit" class="ws-btn ws-btn--sm ws-btn--primary"${s.busy ? ' disabled' : ''}>${s.busy === 'customer' ? 'Saving…' : 'Save'}</button>
+        <button type="button" class="ws-ghost ws-ghost--sm" id="hsv-cust-cancel">Cancel</button>
+        <span class="gh-muted">Replies go to this address from now on.</span>
+      </form>`
+    : `<span class="hsv-cust-name">${escapeHtml(c.customer.name || c.customer.email || 'No customer')}</span>${c.customer.name && c.customer.email ? `<span class="gh-muted">${escapeHtml(c.customer.email)}</span>` : ''}
+       <button type="button" class="ws-ghost ws-ghost--sm" id="hsv-cust-edit" title="Set another customer, when the mail named the wrong person">${PICONS.pencil(10)}<span>Change</span></button>`;
+  const history = prev.length
+    ? `<details class="hsv-prev"><summary>${prev.length} earlier ${prev.length === 1 ? 'ticket' : 'tickets'}</summary><div class="hsv-prev-list">${prev.map(p => `<button type="button" class="hsv-prev-row" data-prev="${p.number}"><span class="mono">#${p.number}</span><span class="hsv-prev-subj">${escapeHtml(p.subject)}</span><span class="gh-muted">${escapeHtml(p.status)}${p.updatedAt ? ` · ${escapeHtml(helpscoutAgo(p.updatedAt))}` : ''}</span></button>`).join('')}</div></details>`
+    : '<span class="gh-muted">no earlier tickets</span>';
+  return `<div class="hsv-customer"><span class="hsv-rcpt-l">Customer</span>${who}${edit ? '' : history}</div>`;
+}
+
+function helpscoutReplyRecipientsHtml(c) {
+  const r = helpscoutReplyRecipients(c);
+  return `<div class="hsv-rcpts">${helpscoutAddressRow('To', 'to', r.to, 'who the reply goes to')}${helpscoutAddressRow('Cc', 'cc', r.cc)}${helpscoutAddressRow('Bcc', 'bcc', r.bcc)}</div>`;
+}
+
+function helpscoutForwardFieldsHtml(c) {
+  const d = c.drafts?.forward;
+  return `<div class="hsv-rcpts">${helpscoutAddressRow('To', 'fto', helpscoutField(c.id, 'fto', (d?.to || []).join(', ')), 'the other support department')}${helpscoutAddressRow('Cc', 'fcc', helpscoutField(c.id, 'fcc', (d?.cc || []).join(', ')))}</div>`;
+}
+
+function helpscoutForwardNoticeHtml(c) {
+  const notify = helpscoutField(c.id, 'fnotify', false);
+  return `<label class="hsv-notify"><input type="checkbox" data-field="fnotify"${notify ? ' checked' : ''}> Let the customer know it was passed on</label>
+    ${notify ? `<textarea class="hsv-compose hsv-notice-text" data-field="fnotice" rows="6" spellcheck="true">${escapeHtml(helpscoutField(c.id, 'fnotice', HELPSCOUT_FORWARD_NOTICE(c, helpscoutViewState.inbox?.me?.name)))}</textarea>` : ''}`;
 }
 
 function renderHelpscoutViewMain() {
@@ -541,7 +718,9 @@ function renderHelpscoutViewMain() {
   const draft = c.threads.find(t => t.draft);
   const people = inbox?.people || [];
   const busy = s.busy ? ' disabled' : '';
-  let composeValue = typed !== undefined && s.composerKept === `${c.id}:${s.composer}` ? typed : s.composer === 'reply' ? (draft?.text || '') : '';
+  const can = c.features || {};
+  let composeValue = typed !== undefined && s.composerKept === `${c.id}:${s.composer}` ? typed
+    : s.composer === 'reply' ? (draft?.text || '') : s.composer === 'forward' ? (c.drafts?.forward?.text || '') : '';
   // A generated reply lands in the box once (helpscoutGenerateDraft).
   if (s.generated?.conversation === c.id && s.composer === 'reply') { composeValue = s.generated.text; s.generated = null; }
   const drafting = s.generating?.conversation === c.id;
@@ -549,9 +728,10 @@ function renderHelpscoutViewMain() {
   helpscoutViewer.innerHTML = `<div class="hsv-body"><div class="hsv-page">
     <div class="hsv-head">
       <div class="hsv-subject">${escapeHtml(c.subject)}</div>
-      <div class="hsv-meta"><span class="mono">#${c.number}</span>${mailbox ? `<span>${escapeHtml(mailbox)}</span>` : ''}
-        <span title="${hsvAttr(c.customer.email)}">${escapeHtml(c.customer.name || c.customer.email)}${c.customer.name && c.customer.email ? ` &lt;${escapeHtml(c.customer.email)}&gt;` : ''}</span>
+      <div class="hsv-meta"><span class="mono">#${c.number}</span>${mailbox || c.mailbox?.name ? `<span>${escapeHtml(mailbox || c.mailbox.name)}</span>` : ''}
+        ${can.customer ? '' : `<span title="${hsvAttr(c.customer.email)}">${escapeHtml(c.customer.name || c.customer.email)}${c.customer.name && c.customer.email ? ` &lt;${escapeHtml(c.customer.email)}&gt;` : ''}</span>`}
         ${c.tags.map(t => `<span class="hsv-tag">${escapeHtml(t)}</span>`).join('')}</div>
+      ${can.customer ? helpscoutCustomerHtml(c) : ''}
       <div class="hsv-controls">
         <label class="hsv-control">Status <select id="hsv-status"${busy}>${HELPSCOUT_STATUSES.map(st => `<option value="${st}"${c.status === st ? ' selected' : ''}>${st[0].toUpperCase() + st.slice(1)}</option>`).join('')}</select></label>
         <label class="hsv-control">Assignee <select id="hsv-assignee"${busy}><option value="">Unassigned</option>${people.map(p => `<option value="${p.id}"${c.assignee?.id === p.id ? ' selected' : ''}>${escapeHtml(p.name)}${p.id === inbox?.me?.id ? ' (you)' : p.team ? ' (team)' : ''}</option>`).join('')}</select></label>
@@ -568,11 +748,15 @@ function renderHelpscoutViewMain() {
       <div class="hsv-tabs">
         <button type="button" class="ws-ghost ws-ghost--sm${s.composer === 'reply' ? ' active' : ''}" data-composer="reply">${draft ? 'Draft reply' : 'Reply'}</button>
         <button type="button" class="ws-ghost ws-ghost--sm${s.composer === 'note' ? ' active' : ''}" data-composer="note">Note</button>
+        ${can.forward ? `<button type="button" class="ws-ghost ws-ghost--sm${s.composer === 'forward' ? ' active' : ''}" data-composer="forward">${c.drafts?.forward ? 'Draft forward' : 'Forward'}</button>` : ''}
         <span class="ws-flex"></span>
-        <span class="gh-muted">${s.composer === 'reply' ? `Save it as a draft in ${escapeHtml(app)}, or send it now.` : 'Only your team sees a note.'}</span>
+        <span class="gh-muted">${s.composer === 'reply' ? `Save it as a draft in ${escapeHtml(app)}, or send it now.` : s.composer === 'forward' ? 'The whole conversation and its attachments go to another support department; the ticket closes.' : 'Only your team sees a note.'}</span>
       </div>
+      ${s.composer === 'reply' && can.recipients ? helpscoutReplyRecipientsHtml(c) : ''}
+      ${s.composer === 'forward' ? helpscoutForwardFieldsHtml(c) : ''}
       ${s.notice?.draft && s.composer === 'reply' ? helpscoutNoticeHtml(s.notice) : ''}
-      <textarea id="hsv-compose" class="hsv-compose" rows="${s.composer === 'reply' ? 9 : 4}" spellcheck="true" placeholder="${s.composer === 'reply' ? `Reply to ${hsvAttr(c.customer.name || c.customer.email)}` : 'A note for the team; type @ to mention someone'}">${escapeHtml(composeValue)}</textarea>
+      <textarea id="hsv-compose" class="hsv-compose" rows="${s.composer === 'reply' ? 9 : 4}" spellcheck="true" placeholder="${s.composer === 'reply' ? `Reply to ${hsvAttr(c.customer.name || c.customer.email)}` : s.composer === 'forward' ? 'A short introduction for them (optional). The whole conversation and its attachments go below it.' : 'A note for the team; type @ to mention someone'}">${escapeHtml(composeValue)}</textarea>
+      ${s.composer === 'forward' ? helpscoutForwardNoticeHtml(c) : ''}
       ${s.composer === 'reply' ? `<textarea id="hsv-draft-extra" class="hsv-compose hsv-draft-extra" rows="2" spellcheck="true"${drafting ? ' disabled' : ''} placeholder="Extra info for Claude (optional): what you know, what the reply should say. Enter generates the draft, Shift+Enter for a new line">${escapeHtml(s.draftExtras.get(c.id) || '')}</textarea>` : ''}
       <div class="hsv-compose-acts">
         ${s.composer === 'reply'
@@ -581,7 +765,12 @@ function renderHelpscoutViewMain() {
              <button type="button" class="ws-btn" id="hsv-save-draft"${busy}>${s.busy === 'draft' ? 'Saving…' : draft ? 'Save draft' : 'Save as draft'}</button>
              <label class="hsv-control" title="The status the conversation gets once the reply is sent">then <select id="hsv-send-status"${busy}>${['active', 'pending', 'closed'].map(st => `<option value="${st}"${helpscoutSendStatus() === st ? ' selected' : ''}>${st[0].toUpperCase() + st.slice(1)}</option>`).join('')}</select></label>
              <button type="button" class="ws-btn ws-btn--primary" id="hsv-send"${busy} title="${hsvAttr(`Send this reply to ${c.customer.email || c.customer.name} now, from ${app}`)}">${s.busy === 'send' ? 'Sending…' : 'Send'}</button>`
-          : `<button type="button" class="ws-btn ws-btn--primary" id="hsv-add-note"${busy}>${s.busy === 'note' ? 'Adding…' : 'Add note'}</button>`}
+          : s.composer === 'forward'
+            ? `${c.drafts?.forward ? `<button type="button" class="ws-ghost" id="hsv-discard-forward"${busy}>Discard draft</button>` : ''}
+               <span class="ws-flex"></span>
+               <button type="button" class="ws-btn" id="hsv-save-forward"${busy}>${s.busy === 'fdraft' ? 'Saving…' : 'Save draft'}</button>
+               <button type="button" class="ws-btn ws-btn--primary" id="hsv-forward"${busy}>${s.busy === 'forward' ? 'Forwarding…' : 'Forward and close'}</button>`
+            : `<button type="button" class="ws-btn ws-btn--primary" id="hsv-add-note"${busy}>${s.busy === 'note' ? 'Adding…' : 'Add note'}</button>`}
       </div>
     </div>
   </div></div>`;
@@ -591,6 +780,87 @@ function renderHelpscoutViewMain() {
   s.scrolledTo = c.id;
   fitHelpscoutEmails(helpscoutViewer);
   bindHelpscoutViewMain(c, draft);
+}
+
+/** The customer form, earlier tickets, To/Cc/Bcc, the forward and "Show original formatting". */
+function bindHelpscoutTicketFields(c, text) {
+  const s = helpscoutViewState;
+  const $ = (sel) => helpscoutViewer.querySelector(sel);
+  helpscoutViewer.querySelectorAll('[data-field]').forEach(el => {
+    const key = `${c.id}:${el.dataset.field}`;
+    if (el.type === 'checkbox') el.onchange = () => { s.fields.set(key, el.checked); renderHelpscoutViewMain(); };
+    else el.addEventListener('input', () => s.fields.set(key, el.value));
+    if (el.classList.contains('hsv-rcpt-input')) bindHelpscoutAddressInput(el, el.dataset.field.startsWith('f') ? 'forward' : '');
+  });
+  if ($('#hsv-cust-edit')) {
+    $('#hsv-cust-edit').onclick = () => {
+      s.customerEdit = { conversation: c.id, email: c.customer.email || '', name: c.customer.name || '' };
+      renderHelpscoutViewMain();
+      $('#hsv-cust-email')?.focus();
+    };
+  }
+  const form = $('#hsv-cust-form');
+  if (form) {
+    const keep = () => { s.customerEdit = { conversation: c.id, email: $('#hsv-cust-email').value, name: $('#hsv-cust-name').value }; };
+    $('#hsv-cust-email').oninput = keep;
+    $('#hsv-cust-name').oninput = keep;
+    $('#hsv-cust-cancel').onclick = () => { s.customerEdit = null; renderHelpscoutViewMain(); };
+    form.onkeydown = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); s.customerEdit = null; renderHelpscoutViewMain(); } };
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      keep();
+      const { email, name } = s.customerEdit;
+      // Replies go to the new customer: their To is derived anew.
+      if (await helpscoutViewWrite('customer', () => window.api.setHelpscoutCustomer(c.id, { email, name }), `Customer set to ${email.trim()}.`)) {
+        s.customerEdit = null;
+        for (const f of ['to', 'cc', 'bcc']) s.fields.delete(`${c.id}:${f}`);
+        renderHelpscoutViewMain();
+      }
+    };
+  }
+  helpscoutViewer.querySelectorAll('[data-prev]').forEach(btn => { btn.onclick = () => openHelpscoutConversation(Number(btn.dataset.prev)); });
+  helpscoutViewer.querySelectorAll('[data-html-toggle]').forEach(btn => {
+    btn.onclick = async () => {
+      const id = Number(btn.dataset.htmlToggle);
+      if (s.htmlShown.has(id)) { s.htmlShown.delete(id); renderHelpscoutViewMain(); return; }
+      s.htmlShown.set(id, null);
+      renderHelpscoutViewMain();
+      const result = await window.api.getHelpscoutMessageHtml(id).catch(err => ({ error: err?.message || String(err) }));
+      if (result?.error) { s.htmlShown.delete(id); s.notice = { bad: true, text: result.error }; } else if (s.htmlShown.has(id)) s.htmlShown.set(id, result.html);
+      renderHelpscoutViewMain();
+    };
+  });
+  const forwardSpec = () => ({
+    to: helpscoutAddressList(helpscoutField(c.id, 'fto', (c.drafts?.forward?.to || []).join(', '))),
+    cc: helpscoutAddressList(helpscoutField(c.id, 'fcc', (c.drafts?.forward?.cc || []).join(', '))),
+    text: text(),
+  });
+  if ($('#hsv-save-forward')) $('#hsv-save-forward').onclick = () => helpscoutViewWrite('fdraft', () => window.api.saveHelpscoutForwardDraft(c.id, forwardSpec()), `Forward draft saved in ${helpscoutApp()}.`);
+  if ($('#hsv-discard-forward')) {
+    $('#hsv-discard-forward').onclick = async () => {
+      if (!confirm('Discard the forward draft?')) return;
+      if (await helpscoutViewWrite('fdraft', () => window.api.discardHelpscoutDraft(c.id, 'forward'), 'Forward draft discarded.')) {
+        helpscoutClearFields(c.id);
+        s.composerKept = null;
+        renderHelpscoutViewMain();
+      }
+    };
+  }
+  if ($('#hsv-forward')) {
+    $('#hsv-forward').onclick = async () => {
+      const spec = forwardSpec();
+      if (!spec.to.length) { s.notice = { bad: true, text: 'Forward to whom? Fill in To.' }; renderHelpscoutViewMain(); return; }
+      const notify = helpscoutField(c.id, 'fnotify', false);
+      const notice = notify ? helpscoutField(c.id, 'fnotice', HELPSCOUT_FORWARD_NOTICE(c, s.inbox?.me?.name)) : '';
+      if (!confirm(`Forward #${c.number} to ${spec.to.join(', ')}${spec.cc.length ? ` (cc ${spec.cc.join(', ')})` : ''} and close it?${notify ? '\n\nThe customer is told it was passed on.' : ''}`)) return;
+      if (await helpscoutViewWrite('forward', () => window.api.forwardHelpscout(c.id, { ...spec, notice }), 'Forwarded; the ticket is closed.')) {
+        helpscoutClearFields(c.id);
+        s.composer = 'reply';
+        s.composerKept = null;
+        renderHelpscoutViewMain();
+      }
+    };
+  }
 }
 
 function bindHelpscoutViewMain(c, draft) {
@@ -612,11 +882,14 @@ function bindHelpscoutViewMain(c, draft) {
     btn.onclick = () => { s.composer = btn.dataset.composer; s.composerKept = null; renderHelpscoutViewMain(); };
   });
   const text = () => $('#hsv-compose').value;
-  const saveDraft = () => helpscoutViewWrite('draft', () => window.api.saveHelpscoutDraft(c.id, { threadId: draft?.id || null, text: text() }), `Draft saved in ${helpscoutApp()}.`);
+  const saveDraft = () => helpscoutViewWrite('draft', () => window.api.saveHelpscoutDraft(c.id, { threadId: draft?.id || null, text: text(), ...((c.features || {}).recipients ? helpscoutRecipientLists(helpscoutReplyRecipients(c)) : {}) }), `Draft saved in ${helpscoutApp()}.`);
   if ($('#hsv-save-draft')) $('#hsv-save-draft').onclick = () => saveDraft();
   bindHelpscoutDraftButtons(c);
   if ($('#hsv-send-status')) $('#hsv-send-status').onchange = (e) => { try { localStorage.setItem(HELPSCOUT_SEND_STATUS_KEY, e.target.value); } catch {} };
-  if ($('#hsv-send')) $('#hsv-send').onclick = () => sendHelpscoutReplyNow(c, draft, text(), $('#hsv-send-status').value);
+  const can = c.features || {};
+  const rcpt = () => (can.recipients ? helpscoutRecipientLists(helpscoutReplyRecipients(c)) : null);
+  if ($('#hsv-send')) $('#hsv-send').onclick = () => sendHelpscoutReplyNow(c, draft, text(), $('#hsv-send-status').value, rcpt());
+  bindHelpscoutTicketFields(c, text);
   if (s.composer === 'note') bindHelpscoutMentions($('#hsv-compose'), s.inbox?.people || []);
   if ($('#hsv-add-note')) {
     $('#hsv-add-note').onclick = async () => {

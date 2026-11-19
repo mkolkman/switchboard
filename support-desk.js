@@ -116,7 +116,12 @@ async function request(method, apiPath, body) {
   } catch (err) {
     throw new Error(`Support Desk is unreachable: ${err.message}`);
   }
-  if (!res.ok) throw new Error(`Support Desk: ${errorMessage(res.status, await res.text())}`);
+  if (!res.ok) {
+    const text = await res.text();
+    // A route this Support Desk does not have yet: it runs a version from before the tab used it.
+    if (res.status === 404 && /route .* could not be found/i.test(text)) throw new Error('Support Desk cannot do this yet: it needs the update that adds it to its API.');
+    throw new Error(`Support Desk: ${errorMessage(res.status, text)}`);
+  }
   return res;
 }
 
@@ -157,6 +162,9 @@ function shapeConversation(c, meId) {
     url: c.url || null,
   };
 }
+
+// What the tab can do on Support Desk beyond Help Scout's ticket (helpscout-view.js shows it only when set).
+const FEATURES = { recipients: true, customer: true, forward: true, html: true, search: true, previous: true };
 
 /** An activity line as Support Desk's own timeline words it (activity-line.tsx). */
 function describeActivity(a) {
@@ -206,6 +214,9 @@ function shapeThread(item) {
     byClaude: false,
     to: addresses(item.to),
     cc: addresses(item.cc),
+    bcc: addresses(item.bcc),
+    // Its own HTML is read when asked for (getMessageHtml); the text is shown first, as on the site.
+    hasHtml: !!item.has_html,
     // Inline images are signature logos and the like, already part of the text.
     attachments: (item.attachments || []).filter(a => !a.inline).map(a => ({ id: a.id, name: a.filename, mimeType: a.mime_type || '', size: a.size || 0 })),
     action: null,
@@ -223,12 +234,24 @@ function shapeDraft(draft) {
 }
 
 /** A whole ticket as getConversation returns it: threads newest first, the draft on top, as Help Scout lists them. */
+/** A draft's recipients and text, or null. */
+function shapeComposeDraft(draft) {
+  if (!draft) return null;
+  return { to: draft.to || [], cc: draft.cc || [], bcc: draft.bcc || [], text: draft.body || '', author: draft.author || '', byClaude: !!draft.by_claude, updatedAt: draft.updated_at || null };
+}
+
 function shapeDetail(c, meId, suggestions = []) {
   const draft = shapeDraft(c.drafts?.reply);
   return {
     ...shapeConversation(c, meId),
     app: APP,
+    features: FEATURES,
+    mailbox: c.mailbox ? { id: c.mailbox.id, name: c.mailbox.name, email: c.mailbox.email || '' } : null,
     cc: c.reply_to?.cc || [],
+    replyTo: { to: c.reply_to?.to || [], cc: c.reply_to?.cc || [] },
+    drafts: { reply: shapeComposeDraft(c.drafts?.reply), forward: shapeComposeDraft(c.drafts?.forward) },
+    // The customer's other tickets, newest first.
+    previous: (c.previous || []).map(p => ({ id: p.number, number: p.number, subject: p.subject || '(no subject)', status: p.status, updatedAt: p.last_message_at || null })),
     threads: [...(draft ? [draft] : []), ...(c.timeline || []).map(shapeThread).reverse()],
     suggestions: suggestions.filter(s => s.conversation === c.number),
   };
@@ -254,6 +277,7 @@ async function getInbox() {
   ]);
   return {
     app: APP,
+    features: FEATURES,
     me: { id: user.id, name: user.name },
     mailboxes: (mailboxes || []).map(m => ({ id: m.id, name: m.name, email: m.email })),
     people: (team || []).map(u => ({ id: u.id, name: u.name, team: false, mention: u.handle || null })),
@@ -301,7 +325,9 @@ async function getDraftPrompt(number, extra, dir) {
 // --- Writes: each one is a click in the tab ---
 
 /** The recipients a reply goes to: the draft's when it has them (someone may have changed them on the site), else the default ones. */
-function recipients(conv) {
+function recipients(conv, given = {}) {
+  const list = (v) => (Array.isArray(v) ? v.map(x => String(x).trim()).filter(Boolean) : null);
+  if (list(given.to)) return { to: list(given.to), cc: list(given.cc) || [], bcc: list(given.bcc) || [] };
   const draft = conv.drafts?.reply;
   if (draft?.to?.length) return { to: draft.to, cc: draft.cc || [], bcc: draft.bcc || [] };
   return { to: conv.reply_to?.to || [], cc: conv.reply_to?.cc || [], bcc: [] };
@@ -311,21 +337,21 @@ function recipients(conv) {
  * The ticket's one shared reply draft, with this text. Saving without
  * recipients would reset them to the defaults, so the draft's own go along.
  */
-async function saveDraft(number, { text }) {
+async function saveDraft(number, { text, to, cc, bcc }) {
   if (!String(text || '').trim()) throw new Error('The reply is empty.');
   const conv = await api('GET', `/conversations/${Number(number)}`);
-  await api('PUT', `/conversations/${Number(number)}/drafts/reply`, { body: String(text), ...recipients(conv) });
+  await api('PUT', `/conversations/${Number(number)}/drafts/reply`, { body: String(text), ...recipients(conv, { to, cc, bcc }) });
   return { threadId: DRAFT_THREAD_ID };
 }
 
 const STATUSES = ['active', 'pending', 'closed', 'spam'];
 
 /** Send the reply now, leaving the ticket in `status`. Support Desk deletes the draft itself. */
-async function sendReply(number, { text, status = null }) {
+async function sendReply(number, { text, status = null, to: givenTo, cc, bcc }) {
   if (!String(text || '').trim()) throw new Error('The reply is empty.');
   if (status && !['active', 'pending', 'closed'].includes(status)) throw new Error(`Unknown status: ${status}`);
   const conv = await api('GET', `/conversations/${Number(number)}`);
-  const to = recipients(conv);
+  const to = recipients(conv, { to: givenTo, cc, bcc });
   if (!to.to.length) throw new Error('This ticket has nobody to reply to.');
   await api('POST', `/conversations/${Number(number)}/reply`, { ...to, body: String(text), ...(status ? { status } : {}) });
   return {};
@@ -350,11 +376,65 @@ async function setStatus(number, status) {
   return {};
 }
 
+/** Another customer by hand: replies go to them from now on. */
+async function setCustomer(number, { email, name }) {
+  if (!String(email || '').trim()) throw new Error('Enter an email address, such as jane@example.com.');
+  const res = await api('PUT', `/conversations/${Number(number)}/customer`, { email: String(email).trim(), name: String(name || '').trim() || null });
+  return { customer: res?.customer || null };
+}
+
+const cleanList = (v) => (Array.isArray(v) ? v.map(x => String(x).trim()).filter(Boolean) : []);
+
+/** The forward draft, shared with the site like the reply draft. */
+async function saveForwardDraft(number, { to, cc, text }) {
+  await api('PUT', `/conversations/${Number(number)}/drafts/forward`, { body: String(text || ''), to: cleanList(to), cc: cleanList(cc) });
+  return {};
+}
+
+async function discardDraft(number, kind) {
+  if (!['reply', 'forward'].includes(kind)) throw new Error(`Unknown draft: ${kind}`);
+  await api('DELETE', `/conversations/${Number(number)}/drafts/${kind}`);
+  return {};
+}
+
+/** Send the whole ticket to another department; Support Desk closes it. `notice` also tells the customer. */
+async function forward(number, { to, cc, text, notice }) {
+  if (!cleanList(to).length) throw new Error('Forward to whom? Fill in To.');
+  await api('POST', `/conversations/${Number(number)}/forward`, {
+    to: cleanList(to), cc: cleanList(cc), body: String(text || ''), ...(String(notice || '').trim() ? { notice: String(notice) } : {}),
+  });
+  return {};
+}
+
+/** Address suggestions while typing To, Cc or Bcc: [{ value, label, hint }]. */
+async function suggestAddresses(q, purpose = '') {
+  const query = String(q || '').trim();
+  if (!query) return { addresses: [] };
+  const list = await api('GET', `/addresses?q=${encodeURIComponent(query)}${purpose === 'forward' ? '&for=forward' : ''}`);
+  return { addresses: (Array.isArray(list) ? list : []).map(a => ({ value: a.value, label: a.label || a.value, hint: a.hint || null })) };
+}
+
+/** A message's own HTML; the tab cleans it and shows it in a frame with nothing that runs. */
+async function getMessageHtml(messageId) {
+  const res = await request('GET', `/messages/${Number(messageId)}/html`);
+  return { html: await res.text() };
+}
+
+/** Tickets in every folder whose number, subject, customer or text match. */
+async function search(q) {
+  const query = String(q || '').trim();
+  if (!query) return { conversations: [] };
+  const user = await me();
+  const data = await api('GET', `/conversations?folder=all&per_page=50&q=${encodeURIComponent(query)}`);
+  return { conversations: (data?.data || []).map(c => shapeConversation(c, user.id)), total: data?.meta?.total ?? null };
+}
+
 module.exports = {
   APP, DRAFT_THREAD_ID, baseUrl, shapeConversation, shapeThread, shapeDraft, shapeDetail, describeActivity,
   getConfig, saveConfig,
   getInbox, getConversation, getStatuses, getAttachment, openAttachment, saveAttachments, attachmentsPrompt, getSessionAttachments,
   draftPrompt: helpscout.draftPrompt, getDraftPrompt, splitDraftReply: helpscout.splitDraftReply,
   saveDraft, sendReply, addNote, assign, setStatus,
+  FEATURES, shapeComposeDraft, setCustomer, saveForwardDraft, discardDraft, forward, suggestAddresses, getMessageHtml, search,
   readSuggestions: helpscout.readSuggestions, setSuggestionStatus: helpscout.setSuggestionStatus, asResult: helpscout.asResult,
 };

@@ -82,6 +82,16 @@ test('a whole ticket: newest first with the shared reply draft on top, and its p
   // No draft, no draft thread.
   assert.equal(shapeDetail({ ...summary(), timeline: [], drafts: {} }, 7).threads.length, 0);
 
+  // The tab's extras: who a reply goes to, both drafts, the customer's earlier tickets, and bcc and HTML on a message.
+  assert.deepEqual(conv.replyTo, { to: ['p@x.de'], cc: ['boss@x.de'] });
+  assert.deepEqual(conv.drafts.reply, { to: ['p@x.de'], cc: [], bcc: [], text: 'Hi Petra', author: 'Mike', byClaude: true, updatedAt: 't3' });
+  assert.equal(conv.drafts.forward, null);
+  assert.equal(conv.features.forward, true);
+  const withHistory = shapeDetail({ ...summary(), timeline: [], drafts: {}, previous: [{ id: 3, number: 1500, subject: 'Old', status: 'closed', last_message_at: 't0' }] }, 7);
+  assert.deepEqual(withHistory.previous, [{ id: 1500, number: 1500, subject: 'Old', status: 'closed', updatedAt: 't0' }]);
+  const msg = shapeThread({ kind: 'message', id: 9, at: 't', direction: 'out', from: { email: 'support@x' }, to: [{ email: 'p@x.de' }], cc: [], bcc: ['b@x.de'], has_html: true, sent_by: 'Mike', attachments: [] });
+  assert.deepEqual([msg.type, msg.to, msg.bcc, msg.hasHtml], ['reply', ['p@x.de'], ['b@x.de'], true]);
+
   // A draft session's prompt names Support Desk, not Help Scout.
   const prompt = draftPrompt(conv);
   assert.match(prompt, /Write the reply to Support Desk ticket #1628 \(https:\/\/desk\.test\/conversations\/1628\)/);
@@ -191,4 +201,38 @@ test('saveConfig checks the token with Support Desk and refuses one it cannot us
 
   global.fetch = async () => { throw new Error('getaddrinfo ENOTFOUND desk.test'); };
   await assert.rejects(supportDesk.saveConfig({ url: 'https://desk.test/', token: 'tok' }), /unreachable at https:\/\/desk\.test: getaddrinfo ENOTFOUND/);
+});
+
+test('recipients typed in the tab win over the draft and the defaults', async (t) => {
+  const calls = fakeDesk(t, ticket({ reply: { to: ['other@x.de'], cc: [], bcc: [], body: 'old' } }));
+  await supportDesk.saveDraft(1628, { text: 'x', to: ['a@x.de', ' '], cc: ['b@x.de'], bcc: ['c@x.de'] });
+  assert.deepEqual(calls.find(c => c.method === 'PUT').body, { body: 'x', to: ['a@x.de'], cc: ['b@x.de'], bcc: ['c@x.de'] });
+  await supportDesk.sendReply(1628, { text: 'x', to: ['a@x.de'] });
+  assert.deepEqual(calls.find(c => c.method === 'POST').body, { to: ['a@x.de'], cc: [], bcc: [], body: 'x' });
+});
+
+test('customer, forward, drafts, addresses, an email\'s HTML and search go to their own endpoints', async (t) => {
+  const calls = fakeDesk(t, ticket());
+  await supportDesk.setCustomer(1628, { email: ' jane@x.de ', name: '' });
+  await supportDesk.saveForwardDraft(1628, { to: ['svc@nohrd.com'], cc: [], text: 'For you' });
+  await supportDesk.discardDraft(1628, 'forward');
+  await supportDesk.forward(1628, { to: ['svc@nohrd.com'], cc: ['x@y.z'], text: 'For you', notice: '' });
+  await supportDesk.forward(1628, { to: ['svc@nohrd.com'], text: '', notice: 'We passed it on' });
+  await supportDesk.suggestAddresses('jan d', 'forward');
+  await supportDesk.getMessageHtml(55);
+  await supportDesk.search('wall');
+  assert.deepEqual(calls.map(c => [c.method, c.url.replace('https://desk.test/api/v1', ''), c.body]), [
+    ['PUT', '/conversations/1628/customer', { email: 'jane@x.de', name: null }],
+    ['PUT', '/conversations/1628/drafts/forward', { body: 'For you', to: ['svc@nohrd.com'], cc: [] }],
+    ['DELETE', '/conversations/1628/drafts/forward', null],
+    ['POST', '/conversations/1628/forward', { to: ['svc@nohrd.com'], cc: ['x@y.z'], body: 'For you' }],
+    ['POST', '/conversations/1628/forward', { to: ['svc@nohrd.com'], cc: [], body: '', notice: 'We passed it on' }],
+    ['GET', '/addresses?q=jan%20d&for=forward', null],
+    ['GET', '/messages/55/html', null],
+    ['GET', '/me', null],
+    ['GET', '/conversations?folder=all&per_page=50&q=wall', null],
+  ]);
+  await assert.rejects(supportDesk.forward(1628, { to: [] }), /Fill in To/);
+  await assert.rejects(supportDesk.setCustomer(1628, { email: '' }), /email address/);
+  await assert.rejects(supportDesk.discardDraft(1628, 'note'), /Unknown draft/);
 });

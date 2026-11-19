@@ -23,6 +23,11 @@ function asResult(promise) {
 function helpscoutHandlers({ backend, attachmentDir, openPath }) {
   // A call that throws before returning a promise still answers { error }.
   const call = (fn) => asResult(Promise.resolve().then(fn));
+  const optional = (method) => {
+    const b = backend();
+    if (typeof b[method] !== 'function') throw new Error(`${b.APP || 'Help Scout'} cannot do this from Switchboard.`);
+    return b[method].bind(b);
+  };
   return {
     'helpscout-inbox': () => call(() => backend().getInbox()),
     'helpscout-conversation': (_e, id) => call(() => backend().getConversation(id)),
@@ -42,6 +47,14 @@ function helpscoutHandlers({ backend, attachmentDir, openPath }) {
     'helpscout-draft-prompt': (_e, id, extra) => call(() => backend().getDraftPrompt(id, String(extra || ''), attachmentDir())),
     'helpscout-session-attachments': (_e, id) => call(() => backend().getSessionAttachments(id, attachmentDir())),
     'helpscout-set-suggestion': (_e, sid, status) => call(() => backend().setSuggestionStatus(sid, String(status || ''))),
+    // Support Desk only (its FEATURES); Help Scout answers that it cannot.
+    'helpscout-set-customer': (_e, id, spec) => call(() => optional('setCustomer')(id, spec || {})),
+    'helpscout-save-forward-draft': (_e, id, spec) => call(() => optional('saveForwardDraft')(id, spec || {})),
+    'helpscout-discard-draft': (_e, id, kind) => call(() => optional('discardDraft')(id, String(kind || ''))),
+    'helpscout-forward': (_e, id, spec) => call(() => optional('forward')(id, spec || {})),
+    'helpscout-addresses': (_e, q, purpose) => call(() => optional('suggestAddresses')(String(q || ''), String(purpose || ''))),
+    'helpscout-message-html': (_e, messageId) => call(() => optional('getMessageHtml')(messageId)),
+    'helpscout-search': (_e, q) => call(() => optional('search')(String(q || ''))),
   };
 }
 
