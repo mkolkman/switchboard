@@ -176,7 +176,7 @@ function githubViewRows(items, selectedKey) {
   // A stack's plan is that of any of its PRs: its top one need not be a ticket of the map.
   const planOf = (row) => (row.item ? githubViewPlanOf(row.item) : row.items.map(githubViewPlanOf).find(Boolean) || null);
   const drawRow = (row) => (row.item ? githubViewRow(row.item, selectedKey) : githubViewStack(row, selectedKey));
-  return githubPlanGroups(rows, planOf, (row) => (row.item ? 1 : row.items.length)).map(g => (g.plan ? githubViewPlan(g, selectedKey, drawRow) : drawRow(g.item))).join('');
+  return githubPlanGroups(rows, planOf).map(g => (g.plan ? githubViewPlan(g, selectedKey, drawRow) : drawRow(g.item))).join('');
 }
 
 /**

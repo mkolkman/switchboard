@@ -54,7 +54,6 @@ test('the PRs of one plan are drawn together where the first of them was, in the
   const planOf = (i) => (i.n % 2 ? map : null);
   const rows = githubPlanGroups([{ n: 2 }, { n: 1 }, { n: 4 }, { n: 3 }, { n: 5 }], planOf);
   assert.deepEqual(rows.map(r => r.plan ? `plan:${r.items.map(i => i.n).join(',')}` : r.item.n), [2, 'plan:1,3,5', 4]);
-  assert.deepEqual(githubPlanGroups([{ n: 1 }, { n: 2 }], planOf).map(r => r.item.n), [1, 2]);
-  // One stack of several PRs is a plan's block too.
-  assert.equal(githubPlanGroups([{ n: 1, prs: 3 }], planOf, i => i.prs || 1)[0].plan, map);
+  // A plan's only PR is in a block too.
+  assert.deepEqual(githubPlanGroups([{ n: 1 }, { n: 2 }], planOf).map(r => r.plan ? 'plan:' + r.items[0].n : r.item.n), ['plan:1', 2]);
 });

@@ -65,11 +65,11 @@ function githubStackEntryState(entry) {
 /**
  * A list's rows with the PRs of one plan together, like githubStackGroups:
  * the block sits where its first PR was and keeps their order. `planOf(item)`
- * gives { key, title, … } or null. A plan with one PR in the list stays a row;
- * `size(item)` says how many PRs an item is (a stack is several).
+ * gives { key, title, … } or null. Every PR in a plan is in its block, also
+ * a plan's only PR, so a list always shows which plan a PR belongs to.
  * Returns [{ item } | { plan, items }].
  */
-function githubPlanGroups(items, planOf, size = () => 1) {
+function githubPlanGroups(items, planOf) {
   const plans = items.map(planOf);
   const members = new Map();
   items.forEach((item, i) => {
@@ -83,7 +83,7 @@ function githubPlanGroups(items, planOf, size = () => 1) {
   items.forEach((item, i) => {
     const key = plans[i]?.key?.toLowerCase();
     const group = key ? members.get(key) : null;
-    if (!group || group.reduce((n, g) => n + size(g), 0) < 2) { rows.push({ item }); return; }
+    if (!group) { rows.push({ item }); return; }
     if (placed.has(key)) return;
     placed.add(key);
     rows.push({ plan: plans[i], items: group });
