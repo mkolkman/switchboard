@@ -172,7 +172,7 @@ test('a refusal reads as Support Desk words it', async (t) => {
   global.fetch = async () => new Response(JSON.stringify({ message: 'invalid', errors: { 'to.0': ['The to.0 field must be a valid email address.'] } }), { status: 422 });
   await assert.rejects(supportDesk.addNote(1628, 'x'), /Support Desk: to\.0: The to\.0 field must be a valid email address\./);
   global.fetch = async () => new Response(JSON.stringify({ message: 'This token may not send.' }), { status: 403 });
-  await assert.rejects(supportDesk.assign(1628, 1), /Support Desk: This token may not send\./);
+  await assert.rejects(supportDesk.assign(1628, 1), /Support Desk: This token may not send\. Switchboard needs a "Switchboard token"/);
 });
 
 // --- Settings: what saveConfig refuses, all before anything reaches the keychain ---

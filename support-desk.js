@@ -8,17 +8,20 @@ const helpscout = require('./helpscout');
 // addressed by number, so a conversation's id here is its number.
 //
 // The token is a "Switchboard token" made in Support Desk under Settings > API
-// tokens: it may read, write, triage and send. It is kept in the keychain with
-// the URL (services support-desk-url and support-desk-token) and read through
-// /usr/bin/security, as the other tokens are, so a Claude session can use the
-// same ones. SUPPORT_DESK_URL and SUPPORT_DESK_TOKEN override them.
+// tokens: it may read, write, triage and send. It is kept in the keychain under
+// a service of its own (switchboard-support-desk-token), read through
+// /usr/bin/security as the other tokens are. Claude sessions use the shared
+// support-desk-token, which holds a Claude token that may not send or assign:
+// it is only read here while Switchboard has none of its own yet. The URL is
+// shared (support-desk-url). SUPPORT_DESK_URL and SUPPORT_DESK_TOKEN override them.
 //
 // The suggestions to log later stay the customer-support skill's file
 // (helpscout.js reads and writes it).
 
 const APP = 'Support Desk';
 const URL_SERVICE = 'support-desk-url';
-const TOKEN_SERVICE = 'support-desk-token';
+const TOKEN_SERVICE = 'switchboard-support-desk-token';
+const SHARED_TOKEN_SERVICE = 'support-desk-token'; // the customer-support skill's, usually a Claude token
 const ACCOUNT = 'support-desk';
 const OPEN_PAGES = 5; // 100 per page: active and pending tickets
 const RECENT = 25; // the most recent closed tickets, and spam
@@ -50,15 +53,16 @@ const baseUrl = (url) => String(url || '').trim().replace(/\/+$/, '').replace(/\
 async function credentials() {
   const [url, token] = await Promise.all([
     process.env.SUPPORT_DESK_URL || keychainRead(URL_SERVICE),
-    process.env.SUPPORT_DESK_TOKEN || keychainRead(TOKEN_SERVICE),
+    process.env.SUPPORT_DESK_TOKEN || keychainRead(TOKEN_SERVICE).then(own => own || keychainRead(SHARED_TOKEN_SERVICE)),
   ]);
   return { url: url ? baseUrl(url) : null, token: token || null };
 }
 
 /** The URL and whether a token is set (never the token itself). */
 async function getConfig() {
-  const { url, token } = await credentials();
-  return { url, hasToken: !!token };
+  const { url } = await credentials();
+  // Only a token of Switchboard's own counts as saved: the shared one is a Claude session's.
+  return { url, hasToken: !!(process.env.SUPPORT_DESK_TOKEN || await keychainRead(TOKEN_SERVICE)) };
 }
 
 /**
@@ -97,6 +101,8 @@ function errorMessage(status, text) {
     const j = JSON.parse(text);
     const fields = Object.entries(j.errors || {}).map(([field, list]) => `${field}: ${[].concat(list).join(' ')}`);
     if (fields.length) return fields.join('; ');
+    // A Claude token in Switchboard's place: say how to fix it, not only what it may not do.
+    if (status === 403 && /token may not/i.test(j.message || '')) return `${j.message} Switchboard needs a "Switchboard token": make one in Support Desk under Settings > API tokens and paste it in Switchboard's Settings > Support inbox.`;
     if (j.message) return j.message;
   } catch {}
   if (status === 401) return 'the token is not accepted (Settings > Support inbox).';
