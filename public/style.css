@@ -8477,5 +8477,7 @@ button.gh-srow-line { width: 100%; padding: 0; border: 0; background: none; font
 
 /* CI the merge queue holds back: waiting its turn, not failing (github-tracker.js checksSummary). */
 /* An SVG ring (githubChecksDot): a CSS border or inset shadow came out ragged off whole pixels. */
-.gh-ci--wait { width: 7px; height: 7px; flex: none; border-radius: 0; background: none; color: #8a92e8; overflow: visible; }
+.gh-ci--wait, .gh-ci--cancelled { width: 7px; height: 7px; flex: none; border-radius: 0; background: none; color: #8a92e8; overflow: visible; }
+/* Cancelled outside the queue: none failed, grey. */
+.gh-ci--cancelled { color: #6a6a80; }
 .gh-state--wait { color: #a8acf0; }

@@ -88,7 +88,8 @@ function sharedTitlePrefix(items) {
 
 function githubChecksKind(state) {
   // WAITING: the merge queue cancelled the CI and runs it again in turn (github-tracker.js checksSummary).
-  return state === 'SUCCESS' ? 'ok' : (state === 'FAILURE' || state === 'ERROR') ? 'fail' : state === 'WAITING' ? 'wait' : 'pending';
+  // CANCELLED: only cancels, none failed, and no merge queue status (yet) that says it holds the PR.
+  return state === 'SUCCESS' ? 'ok' : (state === 'FAILURE' || state === 'ERROR') ? 'fail' : state === 'WAITING' ? 'wait' : state === 'CANCELLED' ? 'cancelled' : 'pending';
 }
 
 /** The checks in words, for a tooltip; '' without checks. failed: the checks failed so far while others run. */
@@ -96,7 +97,7 @@ function githubChecksText(state, failed = 0) {
   if (!state) return '';
   const kind = githubChecksKind(state);
   if (kind === 'pending' && failed) return `Checks running, ${failed} failed already`;
-  return { ok: 'Checks passed', fail: 'Checks failed', pending: 'Checks running', wait: 'CI waits for its turn in the merge queue' }[kind];
+  return { ok: 'Checks passed', fail: 'Checks failed', pending: 'Checks running', wait: 'CI waits for its turn in the merge queue', cancelled: 'Checks cancelled, none failed' }[kind];
 }
 
 /** The checks dot: running pulses, and has a red ring when a check failed already. */
@@ -106,7 +107,7 @@ function githubChecksDot(state, failed = 0, wait = null) {
   const title = githubChecksText(state, failed) + (kind === 'wait' && wait ? `\n${wait}` : '');
   // The ring is drawn, not a CSS border: a border on a dot that sits on a
   // fraction of a pixel (rows follow the text's height) comes out ragged.
-  if (kind === 'wait') return `<svg class="gh-ci gh-ci--wait" viewBox="0 0 8 8" aria-label="${githubAttr(title)}"><title>${escapeHtml(title)}</title><circle cx="4" cy="4" r="3.2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>`;
+  if (kind === 'wait' || kind === 'cancelled') return `<svg class="gh-ci gh-ci--${kind}" viewBox="0 0 8 8" aria-label="${githubAttr(title)}"><title>${escapeHtml(title)}</title><circle cx="4" cy="4" r="3.2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>`;
   return `<span class="gh-ci gh-ci--${kind}${kind === 'pending' && failed ? ' gh-ci--failed-too' : ''}" title="${githubAttr(title)}"></span>`;
 }
 
@@ -898,16 +899,17 @@ function githubChecksRow(pr, state) {
   if (!runs.length) return githubStatusRow('CI', '<div class="gh-srow-line"><span class="gh-muted">No checks on the latest commit.</span></div>');
   // A check the merge queue cancelled waits for its turn; it did not fail.
   const held = !!pr.checksWait;
-  const stateOf = (r) => held && r.status === 'COMPLETED' && r.conclusion === 'CANCELLED' ? ['wait', 'waits for the merge queue'] : checkRunState(r);
-  const by = { ok: 0, bad: 0, pending: 0, wait: 0, muted: 0 };
+  const cancelledRun = (r) => r.status === 'COMPLETED' && r.conclusion === 'CANCELLED';
+  const stateOf = (r) => cancelledRun(r) ? (held ? ['wait', 'waits for the merge queue'] : ['cancelled', 'cancelled']) : checkRunState(r);
+  const by = { ok: 0, bad: 0, pending: 0, wait: 0, cancelled: 0, muted: 0 };
   for (const r of runs) by[stateOf(r)[0]]++;
-  const summary = [by.bad && `${by.bad} failing`, by.pending && `${by.pending} running`, by.wait && `${by.wait} waiting for the merge queue`, by.ok && `${by.ok} passed`, by.muted && `${by.muted} skipped`].filter(Boolean).join(', ');
-  const kind = by.bad ? 'bad' : by.pending ? 'pending' : by.wait ? 'wait' : 'ok';
+  const summary = [by.bad && `${by.bad} failing`, by.pending && `${by.pending} running`, by.wait && `${by.wait} waiting for the merge queue`, by.cancelled && `${by.cancelled} cancelled`, by.ok && `${by.ok} passed`, by.muted && `${by.muted} skipped`].filter(Boolean).join(', ');
+  const kind = by.bad ? 'bad' : by.pending ? 'pending' : by.wait ? 'wait' : by.cancelled ? 'muted' : 'ok';
   // Failing and running first, then required, then the rest by name.
-  const rank = { bad: 0, pending: 1, wait: 2, ok: 3, muted: 4 };
+  const rank = { bad: 0, pending: 1, wait: 2, cancelled: 3, ok: 4, muted: 5 };
   const sorted = [...runs].sort((a, b) => rank[stateOf(a)[0]] - rank[stateOf(b)[0]] || (b.required - a.required) || a.name.localeCompare(b.name));
   const openKey = `checks:${pr.repo}#${pr.number}`;
-  const open = state.open.has(openKey) ? state.open.get(openKey) : kind !== 'ok' && kind !== 'wait';
+  const open = state.open.has(openKey) ? state.open.get(openKey) : kind !== 'ok' && kind !== 'wait' && kind !== 'muted';
   // Re-run: GitHub Actions only, and GitHub takes a workflow run only once all of it has finished.
   const finished = (runId) => runs.every(r => r.runId !== runId || r.status === 'COMPLETED');
   const failedRuns = [...new Set(runs.filter(r => r.runId && checkRunState(r)[0] === 'bad' && finished(r.runId)).map(r => r.runId))];
@@ -926,7 +928,7 @@ function githubChecksRow(pr, state) {
       const [k, text] = stateOf(r);
       const rerun = pr.state === 'OPEN' && r.jobId && finished(r.runId)
         ? `<button type="button" class="gh-check-rerun" data-rerun="job" data-job="${escapeHtml(String(r.jobId))}" ${busy} title="Run ${escapeHtml(r.name)} again">${PICONS.refresh(11)}</button>` : '';
-      return `<div class="gh-check-row"><a class="gh-check" href="${escapeHtml(r.url || pr.url)}" title="${escapeHtml(r.name)}: ${text}${r.required ? ' (required)' : ''}">${k === 'wait' ? githubChecksDot('WAITING') : `<span class="gh-ci gh-ci--${k === 'bad' ? 'fail' : k === 'pending' ? 'pending' : k === 'ok' ? 'ok' : 'skip'}"></span>`}<span class="gh-check-name">${escapeHtml(r.name)}</span>${r.required ? '<span class="gh-req">required</span>' : ''}<span class="gh-check-state">${text}</span></a>${rerun}</div>`;
+      return `<div class="gh-check-row"><a class="gh-check" href="${escapeHtml(r.url || pr.url)}" title="${escapeHtml(r.name)}: ${text}${r.required ? ' (required)' : ''}">${k === 'wait' ? githubChecksDot('WAITING') : k === 'cancelled' ? githubChecksDot('CANCELLED') : `<span class="gh-ci gh-ci--${k === 'bad' ? 'fail' : k === 'pending' ? 'pending' : k === 'ok' ? 'ok' : 'skip'}"></span>`}<span class="gh-check-name">${escapeHtml(r.name)}</span>${r.required ? '<span class="gh-req">required</span>' : ''}<span class="gh-check-state">${text}</span></a>${rerun}</div>`;
     }).join('')}</div></div></div>`;
 }
 
@@ -1030,7 +1032,9 @@ function githubMergeRow(pr, state, project) {
   if (pr.state !== 'OPEN') return githubStatusRow('Merge', '<div class="gh-srow-line"><span class="gh-state gh-state--bad">Closed without merging</span></div>');
   let [kind, text] = MERGE_STATE_TEXT[pr.isDraft ? 'DRAFT' : pr.mergeState] || ['warn', pr.mergeState];
   // Blocked only because the merge queue holds its CI: it waits, nothing is wrong.
-  const queueHolds = !pr.isDraft && pr.mergeState === 'BLOCKED' && pr.checksWait && pr.checks?.runs?.every(r => r.status !== 'COMPLETED' || !['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE', 'ACTION_REQUIRED'].includes(r.conclusion));
+  // Also a queued PR whose CI the queue just cancelled, before its status says so.
+  const inQueue = !!pr.checksWait || (pr.queue?.on && !pr.queue.failed) || (pr.labels || []).includes('bot: merges with stack');
+  const queueHolds = !pr.isDraft && pr.mergeState === 'BLOCKED' && inQueue && pr.checks?.runs?.every(r => r.status !== 'COMPLETED' || !['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE', 'ACTION_REQUIRED'].includes(r.conclusion));
   if (queueHolds) [kind, text] = ['wait', 'Waits for the merge queue'];
   const resolve = pr.mergeState === 'DIRTY' || pr.rebaseFailed
     ? `<span class="ws-flex"></span><button type="button" class="ws-ghost ws-ghost--sm" id="gh-resolve" ${resolving ? 'disabled' : ''} title="${resolving ? 'A Claude session is already working on this PR; see below' : `Start a Claude session in your local clone that rebases ${escapeHtml(pr.headRef)} onto ${escapeHtml(pr.baseRef)} in a worktree, resolves the conflicts, runs the tests and force-pushes with lease`}">${ICONS.claude(11)}<span>${resolving ? 'Resolving with Claude…' : 'Resolve conflicts with Claude'}</span></button>`

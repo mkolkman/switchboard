@@ -129,10 +129,13 @@ function checksSummary(rollup) {
       else if (n.state === 'FAILURE' || n.state === 'ERROR') failed++;
     }
   }
-  // The merge queue cancels the CI of what waits behind its head, and of a
-  // stack's members above the one whose CI runs: they wait, nothing failed.
-  if (hold && !running && failed && failed === cancelled) return { checks: 'WAITING', checksFailed: 0, checksWait: hold };
-  return { checks: running ? 'PENDING' : rollup.state || null, checksFailed: failed, checksWait: hold };
+  // A cancelled check is no failure: the merge queue cancels the CI of what
+  // waits behind its head and of a stack's members above the one whose CI
+  // runs, and runs it again in turn. It cancels before it sets the status that
+  // says so, and a cancel takes a while, so a cancel is never counted as failed.
+  const real = failed - cancelled;
+  if (!running && cancelled && !real) return { checks: hold ? 'WAITING' : 'CANCELLED', checksFailed: 0, checksWait: hold };
+  return { checks: running ? 'PENDING' : rollup.state || null, checksFailed: real, checksWait: hold };
 }
 
 /**
