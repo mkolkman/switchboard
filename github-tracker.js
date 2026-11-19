@@ -1112,14 +1112,15 @@ async function getPrSummaries(keys) {
   for (let i = 0; i < refs.length; i += ITEM_BATCH) {
     const batch = refs.slice(i, i + ITEM_BATCH);
     const data = await graphql(`query($me: String) {\n${batch.map(({ ref }, j) =>
-      `  r${j}: repository(owner: ${JSON.stringify(ref.owner)}, name: ${JSON.stringify(ref.repo)}) { pullRequest(number: ${ref.number}) { ${PR_FIELDS} } }`
+      `  r${j}: repository(owner: ${JSON.stringify(ref.owner)}, name: ${JSON.stringify(ref.repo)}) { pullRequest(number: ${ref.number}) { ${PR_FIELDS} ${STACK_REF_FIELDS} } }`
     ).join('\n')}\n}`, { me });
     batch.forEach(({ key }, j) => {
       const node = data?.[`r${j}`]?.pullRequest;
-      if (node) out[key] = shapePr(node, 'linked');
+      if (node) out[key] = { ...shapePr(node, 'linked'), stackNumber: node.stack?.number || null };
     });
   }
-  await addReviewChanges(Object.values(out));
+  // A session's PR shows its place in its stack (session-context.js): each stack read once.
+  await Promise.all([addReviewChanges(Object.values(out)), addStacks(Object.values(out))]);
   return { prs: out };
 }
 

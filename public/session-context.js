@@ -723,18 +723,80 @@ function renderSessionContextHeader() {
   if (typeof renderAccessHeader === 'function') renderAccessHeader();
 }
 
-/** A session row's context label (sidebar.js): what it works on, a click goes there. */
+/**
+ * A session row's references (sidebar.js): what it works on, a click goes
+ * there; "+2" when it works on more PRs or issues, a menu of them; and the
+ * place of its PR in a GitHub stack ("5/10"), a menu of the whole stack.
+ */
 function sessionContextChip(el, sessionId) {
+  const contexts = sessionContexts(sessionId);
   const ctx = sessionContextLabel(sessionId);
   const status = ctx ? sessionContextStatus(ctx) : null;
-  el.innerHTML = ctx ? sessionContextInner(ctx, status) : '';
-  el.className = `session-ctx${ctx ? ` session-ctx--${ctx.kind}` : ''}${status ? ` ctx-state--${status.state}` : ''}`;
-  el.title = ctx ? `${ctx.title}${status ? `\n${status.text}` : ''}\nClick to open` : '';
-  el.onclick = ctx ? (e) => { e.stopPropagation(); ctx.open(); } : null;
+  const others = ctx ? contexts.filter(c => (c.kind === 'pr' || c.kind === 'issue') && c.key !== ctx.key) : [];
+  const prCtx = ctx?.kind === 'pr' ? ctx : contexts.find(c => c.kind === 'pr');
+  const stack = prCtx ? sessionCtxStack(prCtx.key) : null;
+  const place = stack ? githubStackPlace(stack, Number(String(prCtx.ref || prCtx.key).split('#')[1])) : null;
+  el.className = 'session-refs';
+  el.innerHTML = !ctx ? '' : `<span class="session-ctx session-ctx--${ctx.kind}${status ? ` ctx-state--${status.state}` : ''}${ctx.detected ? ' session-ctx--detected' : ''}" data-ref-main>${sessionContextInner(ctx, status)}</span>`
+    + (others.length ? `<button type="button" class="session-ref-btn" data-ref-more title="${escapeHtml(`Also works on:\n${others.map(o => { const t = o.kind === 'pr' ? sessionCtxPr(o.key)?.title : ''; return t ? `${o.label}: ${t}` : o.label; }).join('\n')}\nClick for the list`).replace(/"/g, '&quot;')}">+${others.length}</button>` : '')
+    + (place && stack.entries.length > 1 ? `<button type="button" class="session-ref-btn session-ref-stack" data-ref-stack title="${escapeHtml(`${prCtx.label} is ${place.entry.position} of ${stack.size} in stack #${stack.number}, onto ${stack.base}\nClick to see the whole stack`).replace(/"/g, '&quot;')}">${GITHUB_STACK_ICON}${place.entry.position}/${stack.size}</button>` : '');
+  el.title = '';
+  el.onclick = null;
+  const main = el.querySelector('[data-ref-main]');
+  if (main) {
+    main.title = `${ctx.title}${status ? `\n${status.text}` : ''}\nClick to open`;
+    main.onclick = (e) => { e.stopPropagation(); ctx.open(); };
+  }
+  const more = el.querySelector('[data-ref-more]');
+  if (more) more.onclick = (e) => { e.stopPropagation(); showSessionRefsMenu(others, more); };
+  const stackBtn = el.querySelector('[data-ref-stack]');
+  if (stackBtn) stackBtn.onclick = (e) => { e.stopPropagation(); showSessionStackMenu(stack, place.entry.number, stackBtn); };
+}
+
+/** The other PRs and issues a session works on, each a click away. */
+function showSessionRefsMenu(contexts, anchor) {
+  showContextMenu(contexts.map(c => {
+    const status = sessionContextStatus(c);
+    const name = c.kind === 'pr' ? sessionCtxPr(c.key)?.title : null;
+    return {
+      label: name ? `${c.label}  ${name}` : c.label,
+      icon: `<span class="ctx-ref-icon${status ? ` ctx-state--${status.state}` : ''}">${status ? status.icon : SESSION_CONTEXT_ICONS[c.kind]?.() || ''}</span>`,
+      hint: status ? status.text.split('\n')[0] : '',
+      onClick: () => c.open(),
+    };
+  }), { anchor });
+}
+
+/** A whole GitHub stack, top first down to its base, the session's PR marked; each PR opens. */
+function showSessionStackMenu(stack, number, anchor) {
+  const progress = githubStackProgress(stack);
+  const stateText = { merged: 'merged', closed: 'closed', draft: 'draft', open: 'open' };
+  showContextMenu([
+    { head: `Stack #${stack.number} · ${progress.merged}/${progress.total} merged · onto ${stack.base}` },
+    ...[...stack.entries].reverse().map(e => {
+      const state = githubStackEntryState(e);
+      const key = `${e.repo}#${e.number}`;
+      return {
+        label: `#${e.number}  ${e.title}`,
+        icon: `<span class="ctx-stack-node ctx-stack-node--${state}${e.number === number ? ' ctx-stack-node--here' : ''}">${e.position}</span>`,
+        hint: e.number === number ? 'this session' : stateText[state],
+        onClick: () => openGithubContext(key, { url: e.url, ...prInProject(key) }),
+      };
+    }),
+  ], { anchor });
+}
+
+/** The stack a PR is in, as the GitHub tab or the session's PR summary knows it; null for none. */
+function sessionCtxStack(key) {
+  const k = key.toLowerCase();
+  const listed = typeof githubViewItems === 'function' ? githubViewItems().find(i => `${i.repo}#${i.number}`.toLowerCase() === k) : null;
+  if (listed?.stack) return listed.stack;
+  sessionCtxPr(k);
+  return sessionCtxPrs.get(k)?.pr?.stack || null;
 }
 
 function refreshSidebarContextLabels() {
-  document.querySelectorAll('.session-ctx[data-ctx-session]').forEach(el => sessionContextChip(el, el.dataset.ctxSession));
+  document.querySelectorAll('[data-ctx-session]').forEach(el => sessionContextChip(el, el.dataset.ctxSession));
   document.querySelectorAll('.session-ctx[data-plan-session]').forEach(el => sessionPlanChip(el, el.dataset.planSession));
   if (typeof renderSidebarRail === 'function') renderSidebarRail();
 }
