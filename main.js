@@ -1874,6 +1874,7 @@ ipcMain.handle('sync-map-projects', () => projectMaps.asResult(projectMaps.syncM
 ipcMain.handle('github-map-plans', (_e, opts) => projectMaps.asResult(projectMaps.getMapPlans({ repos: Array.isArray(opts?.repos) ? opts.repos.map(String) : [], force: !!opts?.force })));
 
 const NOT_A_PR_BRANCH = new Set(['main', 'master', 'develop', 'development', 'staging']);
+const { sessionOpenedPrsIn, transcriptsChangedAt } = require('./session-opened-prs');
 const branchPrCache = new Map(); // "owner/repo|branch" → { at, pr }
 
 /**
@@ -1958,11 +1959,33 @@ ipcMain.handle('sessions-on-branch', guarded(async (repo, branch) => {
   return { sessions };
 }));
 
+// The PRs a session or its subagents opened (session-opened-prs.js), read
+// again only when one of its transcripts changed.
+const sessionOpenedPrCache = new Map(); // sessionId → { at, prs }
+async function sessionOpenedPrs(row) {
+  let file;
+  try { file = transcriptPath(row); } catch { return []; }
+  const at = await transcriptsChangedAt(file);
+  const known = sessionOpenedPrCache.get(row.sessionId);
+  if (known && known.at === at) return known.prs;
+  const prs = await sessionOpenedPrsIn(file).catch(() => []);
+  sessionOpenedPrCache.set(row.sessionId, { at, prs });
+  return prs;
+}
+
 // The pull request of the branch a session works on, if any: a session in a
 // worktree for a PR gets that PR as its context without being started from it.
+// Also the PRs it opened itself (`opened`), which its branch may no longer lead to.
 ipcMain.handle('session-branch-pr', guarded(async (sessionId) => {
   const row = getCachedSession(sessionId);
   if (!row || (row.runtime && row.runtime !== 'claude')) return { pr: null };
+  const opened = await sessionOpenedPrs(row);
+  const branchPr = await sessionBranchPrOf(row);
+  return { ...branchPr, opened };
+}));
+
+/** The PR of the branch a session is on: { pr, branch? }. */
+async function sessionBranchPrOf(row) {
   let found = null;
   try { found = sessionBranch(row); } catch { return { pr: null }; }
   if (!found) return { pr: null };
@@ -1974,12 +1997,13 @@ ipcMain.handle('session-branch-pr', guarded(async (sessionId) => {
   if (!repo) return { pr: null };
   const key = `${repo.owner}/${repo.name}|${found.branch}`;
   const cached = branchPrCache.get(key);
-  if (cached && Date.now() - cached.at < 10 * 60 * 1000) return { pr: cached.pr, branch: found.branch };
+  // No PR yet is kept briefly: the session may be about to open it.
+  if (cached && Date.now() - cached.at < (cached.pr ? 10 : 2) * 60 * 1000) return { pr: cached.pr, branch: found.branch };
   const pr = await githubTracker.pullRequestForBranch(repo.owner, repo.name, found.branch).catch(() => undefined);
   if (pr === undefined) return { pr: null, branch: found.branch };
   branchPrCache.set(key, { at: Date.now(), pr });
   return { pr, branch: found.branch };
-}));
+}
 
 // --- IPC: archive-session ---
 

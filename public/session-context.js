@@ -24,6 +24,7 @@ const sessionLinkRows = new Map(); // sessionId → [{ kind, ref, label }]
 const sessionBranchPrs = new Map(); // sessionId → { pr, at } from its branch
 const sessionOrigins = new Map(); // sessionId → { tab, label, restore }
 const SESSION_BRANCH_PR_MS = 10 * 60 * 1000;
+const SESSION_NO_PR_MS = 2 * 60 * 1000;
 
 async function loadSessionLinks() {
   const rows = await window.api.getSessionLinks().catch(() => []);
@@ -53,18 +54,33 @@ function sessionsLinkedTo(kind, ref) {
   return ids.reverse();
 }
 
-/** The PR of the branch a session works on, read once in a while; repaints when it arrives. */
+/**
+ * The PR of the branch a session works on, and the PRs it opened itself (its
+ * subagents too), read once in a while; repaints when they change. Nothing
+ * found is asked again soon, as the session may be about to open its PR.
+ */
 function sessionBranchPr(sessionId) {
+  return sessionBranchInfo(sessionId).pr;
+}
+
+function sessionOpenedPrKeys(sessionId) {
+  return sessionBranchInfo(sessionId).opened;
+}
+
+function sessionBranchInfo(sessionId) {
   const known = sessionBranchPrs.get(sessionId);
-  if (known && Date.now() - known.at < SESSION_BRANCH_PR_MS) return known.pr;
-  sessionBranchPrs.set(sessionId, { pr: known?.pr || null, at: Date.now() });
+  const found = !!known?.pr || !!known?.opened?.length;
+  if (known && Date.now() - known.at < (found ? SESSION_BRANCH_PR_MS : SESSION_NO_PR_MS)) return known;
+  sessionBranchPrs.set(sessionId, { pr: known?.pr || null, opened: known?.opened || [], at: Date.now() });
   window.api.getSessionBranchPr(sessionId).then(result => {
-    const pr = result && !result.error ? result.pr : null;
-    const before = known?.pr?.key || null;
-    sessionBranchPrs.set(sessionId, { pr, at: Date.now() });
-    if ((pr?.key || null) !== before) refreshSessionContextViews(sessionId);
+    const ok = result && !result.error;
+    const pr = ok ? result.pr : null;
+    const opened = ok && Array.isArray(result.opened) ? result.opened : [];
+    const before = JSON.stringify([known?.pr?.key || null, known?.opened || []]);
+    sessionBranchPrs.set(sessionId, { pr, opened, at: Date.now() });
+    if (JSON.stringify([pr?.key || null, opened]) !== before) refreshSessionContextViews(sessionId);
   }).catch(() => {});
-  return known?.pr || null;
+  return { pr: known?.pr || null, opened: known?.opened || [] };
 }
 
 // --- Going to a context ---
@@ -140,6 +156,10 @@ function sessionContexts(sessionId, { withPlan = false } = {}) {
   // Only for sessions open in this run: reading every listed session's branch would be a flood.
   const branchPr = session && openSessions.has(sessionId) ? sessionBranchPr(sessionId) : null;
   if (branchPr) push({ kind: 'pr', key: branchPr.key.toLowerCase(), ref: branchPr.key, label: `PR #${branchPr.number}`, title: `${branchPr.key}: ${branchPr.title}\nThe PR of the branch this session works on`, detected: true, open: () => openGithubContext(branchPr.key, { url: branchPr.url, ...prInProject(branchPr.key) }) });
+  // The PRs it (or its subagents) opened, which its branch may no longer lead to.
+  for (const key of session && openSessions.has(sessionId) ? sessionOpenedPrKeys(sessionId) : []) {
+    push({ kind: 'pr', key: key.toLowerCase(), ref: key, label: `PR #${key.split('#')[1]}`, title: `${key}\nOpened by this session`, detected: true, open: () => openGithubContext(key, prInProject(key)) });
+  }
   // The map its PR or issue is a ticket of; its own project's plan is the project crumb already.
   if (withPlan) {
     const plan = sessionPlanContext(sessionId, out);
