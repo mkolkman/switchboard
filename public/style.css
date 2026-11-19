@@ -8476,5 +8476,6 @@ button.gh-srow-line { width: 100%; padding: 0; border: 0; background: none; font
 .ghq-aside { margin: 6px 4px 2px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: #6a6a80; }
 
 /* CI the merge queue holds back: waiting its turn, not failing (github-tracker.js checksSummary). */
-.gh-ci--wait { background: transparent; box-shadow: inset 0 0 0 1.5px #8a92e8; }
+/* An SVG ring (githubChecksDot): a CSS border or inset shadow came out ragged off whole pixels. */
+.gh-ci--wait { width: 7px; height: 7px; flex: none; border-radius: 0; background: none; color: #8a92e8; overflow: visible; }
 .gh-state--wait { color: #a8acf0; }

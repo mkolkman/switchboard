@@ -104,6 +104,9 @@ function githubChecksDot(state, failed = 0, wait = null) {
   if (!state) return '';
   const kind = githubChecksKind(state);
   const title = githubChecksText(state, failed) + (kind === 'wait' && wait ? `\n${wait}` : '');
+  // The ring is drawn, not a CSS border: a border on a dot that sits on a
+  // fraction of a pixel (rows follow the text's height) comes out ragged.
+  if (kind === 'wait') return `<svg class="gh-ci gh-ci--wait" viewBox="0 0 8 8" aria-label="${githubAttr(title)}"><title>${escapeHtml(title)}</title><circle cx="4" cy="4" r="3.2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>`;
   return `<span class="gh-ci gh-ci--${kind}${kind === 'pending' && failed ? ' gh-ci--failed-too' : ''}" title="${githubAttr(title)}"></span>`;
 }
 
@@ -923,7 +926,7 @@ function githubChecksRow(pr, state) {
       const [k, text] = stateOf(r);
       const rerun = pr.state === 'OPEN' && r.jobId && finished(r.runId)
         ? `<button type="button" class="gh-check-rerun" data-rerun="job" data-job="${escapeHtml(String(r.jobId))}" ${busy} title="Run ${escapeHtml(r.name)} again">${PICONS.refresh(11)}</button>` : '';
-      return `<div class="gh-check-row"><a class="gh-check" href="${escapeHtml(r.url || pr.url)}" title="${escapeHtml(r.name)}: ${text}${r.required ? ' (required)' : ''}"><span class="gh-ci gh-ci--${k === 'bad' ? 'fail' : k === 'pending' ? 'pending' : k === 'wait' ? 'wait' : k === 'ok' ? 'ok' : 'skip'}"></span><span class="gh-check-name">${escapeHtml(r.name)}</span>${r.required ? '<span class="gh-req">required</span>' : ''}<span class="gh-check-state">${text}</span></a>${rerun}</div>`;
+      return `<div class="gh-check-row"><a class="gh-check" href="${escapeHtml(r.url || pr.url)}" title="${escapeHtml(r.name)}: ${text}${r.required ? ' (required)' : ''}">${k === 'wait' ? githubChecksDot('WAITING') : `<span class="gh-ci gh-ci--${k === 'bad' ? 'fail' : k === 'pending' ? 'pending' : k === 'ok' ? 'ok' : 'skip'}"></span>`}<span class="gh-check-name">${escapeHtml(r.name)}</span>${r.required ? '<span class="gh-req">required</span>' : ''}<span class="gh-check-state">${text}</span></a>${rerun}</div>`;
     }).join('')}</div></div></div>`;
 }
 
