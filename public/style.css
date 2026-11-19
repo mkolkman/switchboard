@@ -8386,3 +8386,57 @@ button.gh-srow-line { width: 100%; padding: 0; border: 0; background: none; font
 .ghv-row.hsv-row--new { box-shadow: inset 2px 0 0 #e0a050; }
 .ghv-row.hsv-row--new .ghv-row-title { color: #ececf6; font-weight: 600; }
 .gh-close-pr:hover:not(:disabled) { color: #f0777a; }
+
+/* GitHub stacks (github-stacks.js): a chain of PRs, top first, down to the branch it lands on.
+   Each entry has a node on a vertical rail; the node's colour is the PR's state, filled for
+   the PR that lands next. Shared by the GitHub tab's list (.ghv-) and the PR panel (.gh-). */
+.gh-stack-icon { flex: none; color: #8a92e8; }
+.ghv-stack { margin: 4px 0 6px; border: 1px solid rgba(138,146,232,0.18); border-radius: 8px; background: rgba(138,146,232,0.035); }
+.ghv-stack-h { display: flex; align-items: center; gap: 6px; padding: 6px 8px; cursor: pointer; font-size: 11px; color: #a8acd8; user-select: none; }
+.ghv-stack-h:hover { background: rgba(255,255,255,0.03); border-radius: 8px; }
+.ghv-stack-name { font-weight: 600; color: #c4c8f0; }
+.ghv-stack-done { font-size: 10.5px; color: #8a8aa0; white-space: nowrap; }
+.ghv-stack-bar { flex: none; width: 36px; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.08); overflow: hidden; }
+.ghv-stack-bar > span { display: block; height: 100%; background: #c49cf5; }
+.ghv-stack-chain { padding: 0 4px 6px; }
+.ghv-stack-entry, .ghv-stack-base, .gh-stack-entry, .gh-stack-base { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: center; }
+.gh-stack-entry { grid-template-columns: 22px auto minmax(0, 1fr) auto auto; gap: 0 6px; }
+/* The rail: through every node, from the top of the chain to the base. */
+.ghv-stack-entry::before, .ghv-stack-base::before, .gh-stack-entry::before, .gh-stack-base::before {
+  content: ''; position: absolute; left: 10px; width: 2px; top: 0; bottom: 0; background: rgba(255,255,255,0.12);
+}
+.ghv-stack-base::before, .gh-stack-base::before { bottom: 50%; }
+.ghv-stack-entry--merged::before, .gh-stack-entry--merged::before { background: rgba(196,156,245,0.45); }
+.ghv-stack-node, .gh-stack-node {
+  position: relative; z-index: 1; justify-self: center; width: 16px; height: 16px; border-radius: 50%; box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center;
+  font: 600 8.5px 'SF Mono', Menlo, monospace; color: #9a9ab0; background: #16161f; border: 1.5px solid #6a6a80;
+}
+.ghv-stack-entry--open > .ghv-stack-node, .gh-stack-entry--open > .gh-stack-node { color: #7ee2a0; border-color: #7ee2a0; }
+.ghv-stack-entry--draft > .ghv-stack-node, .gh-stack-entry--draft > .gh-stack-node { border-style: dashed; }
+.ghv-stack-entry--merged > .ghv-stack-node, .gh-stack-entry--merged > .gh-stack-node { color: #16161f; background: #c49cf5; border-color: #c49cf5; }
+.ghv-stack-entry--closed > .ghv-stack-node, .gh-stack-entry--closed > .gh-stack-node { color: #e08a8a; border-color: #e08a8a; }
+.ghv-stack-entry--next > .ghv-stack-node, .gh-stack-entry--next > .gh-stack-node { color: #10251a; background: #7ee2a0; border-color: #7ee2a0; box-shadow: 0 0 0 3px rgba(126,226,160,0.18); }
+.ghv-stack-node--base, .gh-stack-node--base { width: 8px; height: 8px; background: #6a6a80; border: none; }
+.ghv-stack-base, .gh-stack-base { padding: 3px 0 0; }
+.ghv-stack-base code, .gh-stack-base code { font-size: 10.5px; color: #8a8aa0; }
+.ghv-stack-entry > .ghv-row { min-width: 0; }
+.ghv-stack-other { all: unset; box-sizing: border-box; min-width: 0; display: flex; gap: 6px; align-items: baseline; padding: 3px 8px; border-radius: 6px; cursor: pointer; font-size: 11px; color: #707088; }
+.ghv-stack-other:hover { background: rgba(255,255,255,0.035); color: #a0a0b8; }
+.ghv-stack-num, .gh-stack-num { font-family: 'SF Mono', 'Fira Code', Menlo, monospace; font-size: 10px; color: #7f86c8; white-space: nowrap; }
+.ghv-stack-other-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ghv-stack-badge { display: inline-flex; align-items: center; gap: 3px; font: 600 9.5px 'SF Mono', Menlo, monospace; color: #8a92e8; white-space: nowrap; }
+
+.gh-stack-h { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.gh-stack-name { font-weight: 600; color: #c4c8f0; }
+.gh-stack-entry { all: unset; position: relative; display: grid; grid-template-columns: 22px auto minmax(0, 1fr) auto auto; gap: 0 6px; align-items: center; box-sizing: border-box; width: 100%; min-height: 24px; padding-right: 6px; border-radius: 6px; cursor: pointer; font-size: 12px; color: #b0b0c8; }
+.gh-stack-entry:hover:not(:disabled) { background: rgba(255,255,255,0.04); }
+.gh-stack-entry--here { background: rgba(122,132,255,0.12); color: #ececf6; cursor: default; }
+.gh-stack-entry--here .gh-stack-title { font-weight: 600; }
+.gh-stack-entry--merged .gh-stack-title, .gh-stack-entry--closed .gh-stack-title { color: #7a7a90; }
+.gh-stack-entry--closed .gh-stack-title { text-decoration: line-through; }
+.gh-stack-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ghv-stack-name { white-space: nowrap; }
+.ghv-stack-h .ghv-row-ref { min-width: 0; }
+/* In the chain the header names the repo and the node the position. */
+.ghv-stack-entry .ghv-stack-badge, .ghv-stack-entry .ghv-row-ref { display: none; }

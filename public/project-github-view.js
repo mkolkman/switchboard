@@ -21,6 +21,9 @@ const GITHUB_MINE_CHANGED_ICON = '<svg width="12" height="12" viewBox="0 0 24 24
 // Two branches joining, GitHub's mark for a merged pull request.
 const GITHUB_MERGED_ICON = '<svg class="gh-ptab-merged" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-label="merged"><circle cx="6" cy="5" r="2.6"/><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="12" r="2.6"/><path d="M6 7.6v8.8"/><path d="M6 7.6c0 2.6 2.4 4.4 5.4 4.4h4"/></svg>';
 
+// Three layers on top of each other: a GitHub stack of PRs (github-stacks.js).
+const GITHUB_STACK_ICON = '<svg class="gh-stack-icon" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 4.5-9 4.5-9-4.5Z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/></svg>';
+
 const GITHUB_GROUPS = [
   { id: 'review', label: 'In review', hint: 'An open pull request is ready for review' },
   { id: 'merged', label: 'Merged, issue open', hint: 'A pull request is merged but the issue is still open' },
@@ -1021,7 +1024,56 @@ function githubMergeRow(pr, state, project) {
     ? `<span class="ws-flex"></span><button type="button" class="ws-ghost ws-ghost--sm" id="gh-resolve" ${resolving ? 'disabled' : ''} title="${resolving ? 'A Claude session is already working on this PR; see below' : `Start a Claude session in your local clone that rebases ${escapeHtml(pr.headRef)} onto ${escapeHtml(pr.baseRef)} in a worktree, resolves the conflicts, runs the tests and force-pushes with lease`}">${ICONS.claude(11)}<span>${resolving ? 'Resolving with Claude…' : 'Resolve conflicts with Claude'}</span></button>`
     : '';
   return githubStatusRow('Merge', `<div class="gh-srow-line"><span class="gh-state gh-state--${kind}">${escapeHtml(text)}</span>${resolve}</div>`
-    + (pr.defaultBranch && pr.baseRef !== pr.defaultBranch ? `<div class="gh-srow-line"><span class="gh-state gh-state--warn" title="This PR is stacked: merging lands it in ${escapeHtml(pr.baseRef)}, not ${escapeHtml(pr.defaultBranch)}">Merges into ${escapeHtml(pr.baseRef)}, not ${escapeHtml(pr.defaultBranch)}</span></div>` : ''));
+    + githubStackedMergeLine(pr));
+}
+
+/** Under Merge: what a stacked PR waits for, or where it lands when that is not the default branch. */
+function githubStackedMergeLine(pr) {
+  const below = pr.stack ? githubStackPlace(pr.stack, pr.number)?.below : null;
+  if (below && below.state === 'OPEN') {
+    return `<div class="gh-srow-line"><span class="gh-state gh-state--pending" title="${githubAttr(`Stack #${pr.stack.number} lands from the bottom up: once #${below.number} merges, GitHub moves this PR onto ${pr.stack.base}`)}">${GITHUB_STACK_ICON} Waits for #${below.number} below it in the stack</span></div>`;
+  }
+  if (!pr.defaultBranch || pr.baseRef === pr.defaultBranch) return '';
+  return `<div class="gh-srow-line"><span class="gh-state gh-state--warn" title="This PR is stacked: merging lands it in ${escapeHtml(pr.baseRef)}, not ${escapeHtml(pr.defaultBranch)}">Merges into ${escapeHtml(pr.baseRef)}, not ${escapeHtml(pr.defaultBranch)}</span></div>`;
+}
+
+/** The PR's whole stack, top first down to the branch it lands on, each PR a click away. */
+function githubStackSection(pr) {
+  const stack = pr.stack;
+  if (!stack?.entries?.length) return '';
+  const progress = githubStackProgress(stack);
+  const here = githubStackPlace(stack, pr.number);
+  const rows = [...stack.entries].reverse().map(e => {
+    const state = githubStackEntryState(e);
+    const current = e.number === pr.number;
+    const next = progress.next?.number === e.number;
+    const review = e.state === 'OPEN' && { APPROVED: ['approved', '✓'], CHANGES_REQUESTED: ['changes', '±'] }[e.review];
+    const words = `${{ merged: 'Merged', closed: 'Closed', draft: 'Draft', open: 'Open' }[state]}${next ? ', lands next' : ''}${review ? `, ${review[0] === 'approved' ? 'approved' : 'changes requested'}` : ''}${e.state === 'OPEN' && e.checks ? `, ${githubChecksText(e.checks).toLowerCase()}` : ''}`;
+    return `<button type="button" class="gh-stack-entry gh-stack-entry--${state}${current ? ' gh-stack-entry--here' : ''}${next ? ' gh-stack-entry--next' : ''}" data-stack-pr="${githubAttr(`${e.repo}#${e.number}`)}" data-url="${githubAttr(e.url)}" data-title="${githubAttr(e.title)}" ${current ? 'disabled' : ''} title="${githubAttr(`#${e.number}: ${e.title}\n${e.branch}\n${words}${current ? '' : '\nClick to open'}`)}">`
+      + `<span class="gh-stack-node">${e.position}</span><span class="gh-stack-num">#${e.number}</span><span class="gh-stack-title">${escapeHtml(e.title)}</span>`
+      + (review ? `<span class="gh-review gh-review--${review[0]}">${review[1]}</span>` : '')
+      + githubChecksDot(e.state === 'OPEN' ? e.checks : null)
+      + '</button>';
+  }).join('');
+  return `<div class="gh-sec gh-stack">
+      <div class="gh-stack-h">${GITHUB_STACK_ICON}<span class="gh-stack-name">Stack #${stack.number}</span>
+        <span class="gh-muted">${here ? `${here.entry.position} of ${stack.size}` : `${stack.size} PRs`}</span><span class="ws-flex"></span>
+        <span class="gh-muted">${progress.merged}/${progress.total} merged</span>
+        <span class="ghv-stack-bar"><span style="width:${Math.round(100 * progress.merged / Math.max(1, progress.total))}%"></span></span></div>
+      <div class="gh-stack-chain">${rows}<div class="gh-stack-base"><span class="gh-stack-node gh-stack-node--base"></span><code>${escapeHtml(stack.base)}</code></div></div>
+    </div>`;
+}
+
+/** Open another PR of the stack: here when this view lists it, else in the GitHub tab. */
+function openGithubStackPr(project, prKey, { url, title }) {
+  if (!project.isGithubView) {
+    const state = githubTabState(project.id);
+    for (const result of state.results.values()) {
+      const item = result?.items?.find(i => githubItemKey(i) === prKey || (i.pullRequests || []).some(p => `${p.repo}#${p.number}` === prKey));
+      if (item) { selectGithubItem(project, githubItemKey(item), prKey); return; }
+    }
+  }
+  openGithubViewPullRequest(prKey, { url, title });
 }
 
 /**
@@ -1683,6 +1735,7 @@ function paintGithubPanel(project, { resetScroll = false } = {}) {
           <button type="button" class="gh-files-link" id="gh-files-changed" title="Review the changes file by file">${PICONS.file(12)}<span>${detail.changedFiles} file${detail.changedFiles === 1 ? '' : 's'}</span>${PICONS.chevronRight(10)}</button></div>
         ${githubDescriptionHtml(detail, state)}
       </div>
+      ${githubStackSection(detail)}
       ${githubStatusCard(detail, state, project)}
       ${githubSessionsSection(project, detail)}
       ${githubTimeline(detail, state)}`;
@@ -1770,6 +1823,9 @@ function paintGithubPanel(project, { resetScroll = false } = {}) {
       state.open.set(key, !state.open.get(key));
       paintGithubPanel(project);
     };
+  });
+  panel.querySelectorAll('.gh-stack-entry[data-stack-pr]').forEach(btn => {
+    btn.onclick = () => openGithubStackPr(project, btn.dataset.stackPr, { url: btn.dataset.url, title: btn.dataset.title });
   });
   panel.querySelectorAll('.gh-deprow').forEach(btn => {
     btn.onclick = () => {

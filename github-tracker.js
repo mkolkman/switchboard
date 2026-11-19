@@ -944,6 +944,7 @@ async function getPullRequest(owner, repo, number) {
         id number title url state isDraft merged mergedAt mergeCommit { oid } body createdAt updatedAt
         author { login }
         headRefName baseRefName headRefOid
+        ${STACK_FIELDS}
         mergeable mergeStateStatus reviewDecision
         autoMergeRequest { enabledBy { login } mergeMethod enabledAt }
         additions deletions changedFiles
@@ -979,6 +980,7 @@ async function getPullRequest(owner, repo, number) {
     state: pr.state, isDraft: pr.isDraft, merged: pr.merged, mergedAt: pr.mergedAt, mergeSha: pr.mergeCommit?.oid || null,
     body: pr.body || '', author: pr.author?.login || 'ghost', createdAt: pr.createdAt, updatedAt: pr.updatedAt,
     headRef: pr.headRefName, baseRef: pr.baseRefName, headOid: pr.headRefOid,
+    stack: shapeStack(pr.stack, r.nameWithOwner),
     myReview: mine.myReview,
     defaultBranch: r.defaultBranchRef?.name || null,
     mergeable: pr.mergeable, mergeState: pr.mergeStateStatus, reviewDecision: pr.reviewDecision,
@@ -1649,11 +1651,39 @@ async function pullRequestForBranch(owner, repo, branch) {
  * your review. Shaped like a tracker's items (one PR each), so the PR panel
  * and its chips work on them unchanged.
  */
+// A PR's native GitHub stack (gh stack): the chain of PRs it is part of, each
+// on top of the one below it. Asked with the list details and in the panel.
+const STACK_FIELDS = `
+  stack { number size baseRefName entries(first: 50) { nodes { position pullRequest {
+    number title url state isDraft headRefName
+    latestOpinionatedReviews(first: 10) { nodes { state author { __typename login } } }
+    commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+  } } } }`;
+
+/** A stack as Switchboard shows it, its entries from the bottom (position 1, nearest the base) up; null when there is none. */
+function shapeStack(stack, repo) {
+  if (!stack?.number) return null;
+  const entries = (stack.entries?.nodes || []).filter(e => e?.pullRequest?.number).map(e => ({
+    position: e.position,
+    repo,
+    number: e.pullRequest.number,
+    title: e.pullRequest.title || '',
+    url: e.pullRequest.url || '',
+    state: e.pullRequest.state, // OPEN | CLOSED | MERGED
+    isDraft: !!e.pullRequest.isDraft,
+    branch: e.pullRequest.headRefName || '',
+    review: humanReview(e.pullRequest.latestOpinionatedReviews?.nodes || []), // a person's, as on the chips
+    checks: e.pullRequest.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state || null,
+  })).sort((a, b) => a.position - b.position);
+  return { repo, number: stack.number, size: stack.size || entries.length, base: stack.baseRefName || '', entries };
+}
+
 // What the GitHub tab's search and filters need beyond PR_FIELDS
 // (public/github-pr-filter.js), asked separately in batches: in the list
 // searches themselves it makes GitHub time out.
 const PR_LIST_FIELDS = `
   headRefName labels(first: 10) { nodes { name } }
+  ${STACK_FIELDS}
   closingIssuesReferences(first: 5) { nodes {
     number title url issueType { name } labels(first: 10) { nodes { name } }
     parent { number title url }
@@ -1674,6 +1704,7 @@ async function addListDetails(items) {
       const node = data?.[`p${j}`]?.pullRequest;
       if (!node) return;
       item.branch = node.headRefName || '';
+      item.stack = shapeStack(node.stack, item.repo);
       item.labels = (node.labels?.nodes || []).map(l => l.name);
       item.issues = (node.closingIssuesReferences?.nodes || []).filter(Boolean).map(i => ({
         number: i.number, title: i.title, url: i.url, type: i.issueType?.name || null,
@@ -1774,7 +1805,7 @@ function asResult(promise) {
 
 module.exports = {
   parseRef, formatRef, linkedIssueRefs, itemStatus, summarize, shapeIssue, getTracker, ITEM_STATUSES,
-  humanReview, isIgnoredReviewer, getMyPullRequests, getPullRequest, pullRequestForBranch, getRefStates, getPrSummaries, setAutoMerge, getFileContent, getPullRequestFiles, getReviewComments, createReviewComment, replyToReviewComment, addComment, setThreadResolved, getIssue, setMergeQueue, setPrType, submitReview, rerunChecks, checksSummary, planPrTypeLabels, mergePullRequest, closePullRequest, asResult, withoutQueueStatus,
+  humanReview, isIgnoredReviewer, shapeStack, getMyPullRequests, getPullRequest, pullRequestForBranch, getRefStates, getPrSummaries, setAutoMerge, getFileContent, getPullRequestFiles, getReviewComments, createReviewComment, replyToReviewComment, addComment, setThreadResolved, getIssue, setMergeQueue, setPrType, submitReview, rerunChecks, checksSummary, planPrTypeLabels, mergePullRequest, closePullRequest, asResult, withoutQueueStatus,
   phasesFrom, shapeFieldValues, shapeProjectValues, phaseFieldsFor, issueFieldsOf, setIssueField, seedPhaseField, setIssueClosed, renameIssue, createTodo, updatePlan, setIssueMilestone,
   milestonePlanFromTable, seedMilestones, cloneRepo,
   releaseModel, parseReleaseTargets, resolveRelease, getReleaseStatus, markReviewed, graphql,

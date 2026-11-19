@@ -16,7 +16,7 @@ const githubViewContent = document.getElementById('github-content');
 const githubViewer = document.getElementById('github-viewer');
 const GITHUB_VIEW_REFRESH_MS = 2 * 60 * 1000;
 
-const githubViewState = { mine: null, review: null, closed: null, error: null, loading: false, fetchedAt: null, timer: null, filter: null, foldedByHand: new Set(), reviewedByMe: new Map() };
+const githubViewState = { foldedStacks: new Set(), mine: null, review: null, closed: null, error: null, loading: false, fetchedAt: null, timer: null, filter: null, foldedByHand: new Set(), reviewedByMe: new Map() };
 // GitHub's search lags a review behind: a PR you just reviewed stays out of
 // Review requested this long, unless asked again since.
 const GITHUB_VIEW_REVIEWED_MS = 10 * 60 * 1000;
@@ -139,11 +139,45 @@ function githubViewRow(item, selectedKey) {
   const key = githubItemKey(item);
   const pr = item.pullRequests[0];
   const type = prType(item);
+  const place = item.stack ? githubStackPlace(item.stack, item.number) : null;
+  const stackBadge = place ? `<span class="ghv-stack-badge" title="${escapeHtml(`In stack #${item.stack.number}: ${place.entry.position} of ${item.stack.size}, onto ${item.stack.base}${place.below ? `\nOn top of #${place.below.number}` : ''}`)}">${GITHUB_STACK_ICON}${place.entry.position}/${item.stack.size}</span>` : '';
   return `<div class="ghv-row${key === selectedKey ? ' selected' : ''}" data-item="${escapeHtml(key)}" title="${escapeHtml(`${item.repo}#${item.number}: ${item.title}`)}">
       <div class="ghv-row-title">${escapeHtml(item.title)}</div>
       <div class="ghv-row-meta"><span class="ghv-type ghv-type--${type.type}" title="${escapeHtml(`${PR_TYPE_LABELS[type.type]}: ${type.reason}`)}" aria-label="${escapeHtml(PR_TYPE_LABELS[type.type])}">${prTypeIcon(type.type)}</span><span class="ghv-row-ref">${escapeHtml(githubRepoName(item.repo))}</span>
         ${item.author && item.author !== 'ghost' ? `<span class="ghv-row-author">${escapeHtml(item.author)}</span>` : ''}
-        <span class="ws-flex"></span>${githubPrChip(pr, key)}</div>
+        ${stackBadge}<span class="ws-flex"></span>${githubPrChip(pr, key)}</div>
+    </div>`;
+}
+
+/**
+ * A list's rows, the PRs of one stack as a chain: its top PR first, down to
+ * the branch it lands on. PRs of the stack that are not in this list (merged,
+ * someone else's) are short rows in it, so the chain has no holes.
+ */
+function githubViewRows(items, selectedKey) {
+  return githubStackGroups(items).map(g => g.item ? githubViewRow(g.item, selectedKey) : githubViewStack(g, selectedKey)).join('');
+}
+
+function githubViewStack({ stack, items }, selectedKey) {
+  const key = githubStackKey(stack);
+  const open = !githubViewState.foldedStacks.has(key);
+  const listed = new Map(items.map(i => [i.number, i]));
+  const progress = githubStackProgress(stack);
+  const done = progress.merged ? `${progress.merged}/${progress.total} merged` : `${progress.total} PRs`;
+  const entries = [...stack.entries].reverse().map(e => {
+    const item = listed.get(e.number);
+    const state = githubStackEntryState(e);
+    const next = progress.next?.number === e.number;
+    const body = item ? githubViewRow(item, selectedKey)
+      : `<button type="button" class="ghv-stack-other" data-stack-pr="${escapeHtml(`${e.repo}#${e.number}`)}" data-url="${escapeHtml(e.url)}" data-title="${escapeHtml(e.title)}" title="${escapeHtml(`#${e.number}: ${e.title}\n${{ merged: 'Merged', closed: 'Closed', draft: 'Draft', open: 'Open' }[state]}, not in this list. Click to open`)}"><span class="ghv-stack-num">#${e.number}</span><span class="ghv-stack-other-title">${escapeHtml(e.title)}</span></button>`;
+    return `<div class="ghv-stack-entry ghv-stack-entry--${state}${next ? ' ghv-stack-entry--next' : ''}"><span class="ghv-stack-node" title="${escapeHtml(`Position ${e.position} of ${stack.size}${next ? ', lands next' : ''}`)}">${e.position}</span>${body}</div>`;
+  }).join('');
+  return `<div class="ghv-stack${open ? '' : ' ghv-stack--shut'}">
+      <div class="ghv-stack-h" data-stack="${escapeHtml(key)}" title="${escapeHtml(`Stack #${stack.number} in ${stack.repo}: each PR builds on the one below it and lands in ${stack.base} from the bottom up.\nClick to ${open ? 'fold' : 'unfold'}`)}">
+        <span class="ghv-fold${open ? '' : ' shut'}">${PICONS.chevronDown(9)}</span>${GITHUB_STACK_ICON}<span class="ghv-stack-name">Stack #${stack.number}</span><span class="ghv-row-ref">${escapeHtml(githubRepoName(stack.repo))}</span>
+        <span class="ws-flex"></span><span class="ghv-stack-done">${escapeHtml(done)}</span>
+        <span class="ghv-stack-bar"><span style="width:${Math.round(100 * progress.merged / Math.max(1, progress.total))}%"></span></span></div>
+      ${open ? `<div class="ghv-stack-chain">${entries}<div class="ghv-stack-base"><span class="ghv-stack-node ghv-stack-node--base"></span><code>${escapeHtml(stack.base)}</code></div></div>` : ''}
     </div>`;
 }
 
@@ -159,7 +193,7 @@ function githubViewSection(title, hint, items, selectedKey, empty, { foldKey = n
   }
   const fold = foldKey ? ` ghv-section-h--fold" data-fold="${foldKey}` : '';
   return `<div class="ghv-section"><div class="ghv-section-h${fold}" title="${escapeHtml(hint)}">${foldKey ? `<span class="ghv-fold${open ? '' : ' shut'}">${PICONS.chevronDown(9)}</span>` : ''}${escapeHtml(title)}<span class="ghv-count">${items ? items.length : ''}</span></div>
-    ${items === null || !open ? '' : items.length ? items.map(i => githubViewRow(i, selectedKey)).join('') : `<div class="ghv-empty">${escapeHtml(empty)}</div>`}</div>`;
+    ${items === null || !open ? '' : items.length ? githubViewRows(items, selectedKey) : `<div class="ghv-empty">${escapeHtml(empty)}</div>`}</div>`;
 }
 
 // Each section folds; open or shut is remembered per section. Merged or
@@ -202,6 +236,16 @@ function renderGithubViewList() {
   bindGithubViewFilter(typing);
   githubViewContent.querySelectorAll('[data-fold]').forEach(h => {
     h.onclick = () => { toggleGithubViewFold(h.dataset.fold); renderGithubViewList(); };
+  });
+  githubViewContent.querySelectorAll('.ghv-stack-h').forEach(h => {
+    h.onclick = () => {
+      const folded = githubViewState.foldedStacks;
+      if (folded.has(h.dataset.stack)) folded.delete(h.dataset.stack); else folded.add(h.dataset.stack);
+      renderGithubViewList();
+    };
+  });
+  githubViewContent.querySelectorAll('.ghv-stack-other').forEach(btn => {
+    btn.onclick = () => openGithubViewPullRequest(btn.dataset.stackPr, { url: btn.dataset.url, title: btn.dataset.title });
   });
   githubViewContent.querySelectorAll('.ghv-row').forEach(row => {
     row.onclick = () => openGithubViewItem(row.dataset.item, null);
