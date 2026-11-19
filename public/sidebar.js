@@ -1153,12 +1153,16 @@ function buildSessionItem(session) {
     chip.innerHTML = scheduleChipHtml(session, { compact: true });
     metaEl.appendChild(chip);
   }
-  // What it works on: a ticket, PR, issue, alert or plan item (session-context.js).
+  // What it works on, on a line of its own so the footer keeps one shape: a
+  // ticket, PR, issue, alert or plan item, more PRs and its stack (session-context.js).
+  let refsLine = null;
   if (typeof sessionContextChip === 'function') {
+    refsLine = document.createElement('div');
+    refsLine.className = 'session-refs-line';
     const ctxEl = document.createElement('span');
     ctxEl.dataset.ctxSession = session.sessionId;
     sessionContextChip(ctxEl, session.sessionId);
-    metaEl.appendChild(ctxEl);
+    refsLine.appendChild(ctxEl);
   }
 
   // Action buttons container
@@ -1208,6 +1212,7 @@ function buildSessionItem(session) {
   footer.append(metaEl, actions);
   row.append(header);
   if (sourceEl) row.append(sourceEl);
+  if (refsLine) row.append(refsLine);
   row.append(footer);
   item.appendChild(row);
 

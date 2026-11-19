@@ -293,7 +293,8 @@ function sessionPlanContext(sessionId, contexts = sessionContexts(sessionId)) {
 /** A session row's plan label (sidebar.js), beside its context label. */
 function sessionPlanChip(el, sessionId) {
   const ctx = sessionPlanContext(sessionId);
-  el.innerHTML = ctx ? sessionContextInner(ctx, null) : '';
+  // The map icon says it is a plan; the row leaves the word out for the name's sake.
+  el.innerHTML = ctx ? sessionContextInner({ ...ctx, label: ctx.label.replace(/^Plan: /, '') }, null) : '';
   el.className = `session-ctx${ctx ? ' session-ctx--map' : ''}`;
   el.title = ctx ? `${ctx.title}\nClick to open` : '';
   el.onclick = ctx ? (e) => { e.stopPropagation(); ctx.open(); } : null;

@@ -8493,7 +8493,9 @@ button.gh-srow-line { width: 100%; padding: 0; border: 0; background: none; font
 .session-source-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* With a plan beside it the folder keeps its name, up to 60% of the line. */
 .session-source:has(.session-ctx--map) .session-source-name { flex: none; max-width: 60%; }
-.session-source .session-ctx--map { flex: 0 100 auto; min-width: 0; max-width: none; margin-left: 0; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+.session-source .session-ctx--map { flex: 0 100 auto; min-width: 0; max-width: none; margin-left: 0; font: inherit; font-weight: 400; color: #9a92c4; }
+.session-source .session-ctx--map svg { color: #a48ae8; }
+.session-source .session-ctx--map:hover { color: #c4baf0; text-decoration: none; }
 .session-source .session-ctx--map svg { flex: none; }
 .session-source--plan-only:not(:has(.session-ctx--map)) { display: none; }
 
@@ -8519,3 +8521,12 @@ button.gh-srow-line { width: 100%; padding: 0; border: 0; background: none; font
 .ctx-stack-node--merged { color: #16161f; background: #c49cf5; border-color: #c49cf5; }
 .ctx-stack-node--closed { color: #e08a8a; border-color: #e08a8a; }
 .ctx-stack-node--here { box-shadow: 0 0 0 2px rgba(122,132,255,0.55); }
+
+/* A session row in four set lines: title; folder and plan; what it works on (only when
+   it works on something); and the footer, mark, time and messages left, actions right. */
+.session-refs-line { display: flex; align-items: center; min-width: 0; overflow: hidden; margin-top: 1px; }
+.session-refs-line:not(:has(.session-ctx)) { display: none; }
+.session-refs-line > .session-refs { margin-left: 0; }
+.session-item .session-footer { flex-wrap: nowrap; }
+.session-item .session-footer .session-meta { flex: 1 1 auto; min-width: 0; }
+.session-item .session-footer .session-actions { flex: none; }
