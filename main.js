@@ -62,6 +62,7 @@ const supportDesk = require('./support-desk');
 const supportBackend = require('./support-backend');
 const { AccessWatch, runningToolReason } = require('./access-watch');
 const { AccessPanel } = require('./access-panel');
+const { PromptNudge, CHECK_AFTER_MS: PROMPT_CHECKS_MS } = require('./prompt-nudge');
 const grafana = require('./grafana');
 const observability = require('./observability');
 const bugsnag = require('./bugsnag');
@@ -1987,6 +1988,24 @@ ipcMain.handle('archive-session', (_event, sessionId, archived) => {
   return { archived: val };
 });
 
+/** Press Enter for a session whose first prompt sits typed in but unsent (prompt-nudge.js). */
+function watchFirstPrompt(sessionId, session, prompt) {
+  session.promptNudge = new PromptNudge(prompt);
+  for (const ms of PROMPT_CHECKS_MS) {
+    setTimeout(() => {
+      const nudge = session.promptNudge;
+      if (!nudge || nudge.done || session.exited) return;
+      let submitted = false;
+      try { submitted = !!sessionTranscriptFile(session.realSessionId || sessionId); } catch {}
+      if (nudge.shouldPress({ submitted, busy: !!session._cliBusy })) {
+        log.info(`[first-prompt] session=${sessionId} still shows its prompt unsent after ${ms / 1000}s; pressing Enter`);
+        session.pty.write('\r');
+      }
+      if (nudge.done || ms === PROMPT_CHECKS_MS[PROMPT_CHECKS_MS.length - 1]) session.promptNudge = null;
+    }, ms);
+  }
+}
+
 // Everything the app derives from a session's output: busy state, iTerm2
 // notifications, alternate-screen tracking. The bytes arrive over the daemon
 // socket instead of straight off a local pty, but the parsing is unchanged.
@@ -2002,6 +2021,8 @@ function handleSessionData(session, sessionId, data, meta = {}) {
     }
     return;
   }
+
+  if (session.promptNudge) session.promptNudge.feed(data);
 
   // Every chunk, not just those with "://": a URL can be split across two.
   if (session.previewWatcher) {
@@ -2467,6 +2488,8 @@ ipcMain.handle('open-terminal', async (_event, sessionId, projectPath, isNew, se
     mcpServer, _openedAt: Date.now(),
   };
   trackSession(sessionId, session);
+  // A first message Claude only typed in gets its Enter (prompt-nudge.js).
+  if (isClaudeSession && startFresh && !sessionOptions?.forkFrom && sessionOptions?.initialPrompt) watchFirstPrompt(sessionId, session, sessionOptions.initialPrompt);
   // If the app quits before the transcript appears, the next run still has to
   // match it to this session.
   if (session.pendingLaunch) ptyClient.setState(sessionId, { pendingLaunch: session.pendingLaunch });
