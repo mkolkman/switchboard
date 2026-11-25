@@ -2894,9 +2894,15 @@ function terminalLaunchItems(project, target) {
 
 function newSessionItems(project) {
   const target = launchTargetFor(project);
+  // In a plan's project the session knows its wayfinder map from the start (session-background.js).
+  const launch = async (runtime) => {
+    const o = await resolveDefaultSessionOptions(target);
+    o.runtime = runtime;
+    launchNewSession(target, withBackground(o, planBackground((project.githubRefs || [])[0], project.name)));
+  };
   return [
-    { label: 'Claude', icon: ICONS.claude(14), onClick: async () => { const o = await resolveDefaultSessionOptions(target); o.runtime = 'claude'; launchNewSession(target, o); } },
-    { label: 'Codex', icon: ICONS.codex(14, 'codex-icon'), onClick: async () => { const o = await resolveDefaultSessionOptions(target); o.runtime = 'codex'; launchNewSession(target, o); } },
+    { label: 'Claude', icon: ICONS.claude(14), onClick: () => launch('claude') },
+    { label: 'Codex', icon: ICONS.codex(14, 'codex-icon'), onClick: () => launch('codex') },
     ...terminalLaunchItems(project, target),
     { sep: true },
     { label: 'Claude, configure…', muted: true, onClick: () => showNewSessionDialog(target, 'claude') },

@@ -381,13 +381,14 @@ function returnToHelpscoutTicket(sessionId) {
   if (link && helpscoutLinkHere(link) && (activeTab === 'sessions' || activeTab === 'helpscout')) openHelpscoutTicket(link.conversation);
 }
 
-async function helpscoutViewSession(conv, prompt, label, { focus = true } = {}) {
+async function helpscoutViewSession(conv, prompt, label, { focus = true, background = null } = {}) {
   const folder = await window.api.getChatFolder();
   if (!folder || folder.error) { alert(`Could not create the chat folder: ${folder?.error || 'unknown error'}`); return; }
   const target = { folder: encodeProjectPath(folder), projectPath: folder, sessions: [] };
   const options = await resolveDefaultSessionOptions(target);
   options.runtime = 'claude';
-  options.initialPrompt = prompt;
+  if (prompt) options.initialPrompt = prompt;
+  withBackground(options, background);
   delete options.worktree;
   delete options.worktreeName;
   // Started from the Help Scout tab it opens beside the ticket (session-context.js).
@@ -410,7 +411,8 @@ async function helpscoutSupportSession(conv) {
   // The skill reads the ticket as text; its screenshots go along as files.
   const saved = await window.api.getHelpscoutSessionAttachments(conv.id).catch(err => ({ error: err?.message || String(err) }));
   const attachments = saved?.error ? `\n\nSwitchboard could not save the ticket's attachments: ${saved.error}` : saved?.prompt || '';
-  await helpscoutViewSession(conv, `${HELPSCOUT_SUPPORT_SKILL} ${conv.app || 'Help Scout'} ticket #${conv.number}: ${conv.url}${attachments}`, `Support on #${conv.number}`).catch(() => null);
+  // No first message: the ticket is in the background and the session waits for you (session-background.js).
+  await helpscoutViewSession(conv, null, `Support on #${conv.number}`, { background: ticketBackground(conv, HELPSCOUT_SUPPORT_SKILL, attachments) }).catch(() => null);
   helpscoutSupportStarting = false;
 }
 
@@ -736,7 +738,7 @@ function renderHelpscoutViewMain() {
         <label class="hsv-control">Status <select id="hsv-status"${busy}>${HELPSCOUT_STATUSES.map(st => `<option value="${st}"${c.status === st ? ' selected' : ''}>${st[0].toUpperCase() + st.slice(1)}</option>`).join('')}</select></label>
         <label class="hsv-control">Assignee <select id="hsv-assignee"${busy}><option value="">Unassigned</option>${people.map(p => `<option value="${p.id}"${c.assignee?.id === p.id ? ' selected' : ''}>${escapeHtml(p.name)}${p.id === inbox?.me?.id ? ' (you)' : p.team ? ' (team)' : ''}</option>`).join('')}</select></label>
         <span class="ws-flex"></span>
-        <button type="button" class="ws-ghost" id="hsv-session" title="${hsvAttr(`A Claude session with ${HELPSCOUT_SUPPORT_SKILL} on this ticket`)}">${ICONS.claude(12)}<span>Claude session</span></button>
+        <button type="button" class="ws-ghost" id="hsv-session" title="${hsvAttr('A Claude session that knows this ticket and waits for your question')}">${ICONS.claude(12)}<span>Claude session</span></button>
         <button type="button" class="ws-ghost" id="hsv-open" title="Open the conversation in ${hsvAttr(app)}">${PICONS.open(12)}<span>${escapeHtml(app)}</span></button>
       </div>
       ${s.notice && !s.notice.draft ? helpscoutNoticeHtml(s.notice, { closable: true }) : ''}
