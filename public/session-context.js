@@ -864,7 +864,8 @@ function prSessionStates() {
   for (const id of running) {
     const busy = sessionBusyState.get(id) === true;
     const state = attentionSessions.has(id) || (responseReadySessions.has(id) && !busy) ? 'needs' : busy ? 'working' : 'idle';
-    const keys = new Set(sessionContexts(id).filter(c => c.kind === 'pr').map(c => c.key));
+    // Its PRs, and the plan issue it was started on ("owner/repo#n") for the graph's cards.
+    const keys = new Set(sessionContexts(id).filter(c => c.kind === 'pr' || c.kind === 'issue').map(c => c.key.toLowerCase()));
     // Running sessions are few, so their branch is read even when not opened in this run.
     const branchPr = sessionBranchPr(id);
     if (branchPr) keys.add(branchPr.key.toLowerCase());
@@ -883,11 +884,36 @@ function prSessionMark(prKey) {
   return `<span class="gh-pr-claude gh-pr-claude--${state}" title="${escapeHtml(PR_SESSION_TITLES[state])}">${ICONS.claude(10)}</span>`;
 }
 
+const ITEM_SESSION_TITLES = {
+  needs: 'A Claude session on this issue or its PR needs you',
+  working: 'A Claude session is working on this issue or its PR',
+  idle: 'A Claude session on this issue or its PR is waiting for your next prompt',
+};
+
+/**
+ * The Claude mark for a plan issue's card: the running sessions started on
+ * the issue or working on one of its PRs, the one most in need winning.
+ */
+function itemSessionMark(itemKey, prKeys = []) {
+  const states = prSessionStates();
+  let best = null;
+  for (const key of [itemKey, ...prKeys]) {
+    const state = states.get(String(key).toLowerCase());
+    if (state && (!best || PR_SESSION_RANK[state] > PR_SESSION_RANK[best])) best = state;
+  }
+  return best ? `<span class="gh-pr-claude gh-pr-claude--${best}" title="${escapeHtml(ITEM_SESSION_TITLES[best])}">${ICONS.claude(10)}</span>` : '';
+}
+
 /** Sessions started, stopped or changed state: the marks on screen follow. */
 function paintPrSessionMarks() {
+  prSessionCache = null;
+  for (const card of document.querySelectorAll('.gh-gcard[data-item]')) {
+    const slot = card.querySelector('.gh-gcard-claude');
+    const html = itemSessionMark(card.dataset.item, (card.dataset.prs || '').split(' ').filter(Boolean));
+    if (slot && slot.innerHTML !== html) slot.innerHTML = html;
+  }
   const chips = document.querySelectorAll('.gh-pr[data-pr]');
   if (!chips.length) return;
-  prSessionCache = null;
   for (const chip of chips) {
     const html = prSessionMark(chip.dataset.pr);
     const old = chip.querySelector('.gh-pr-claude');

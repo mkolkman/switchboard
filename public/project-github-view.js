@@ -378,6 +378,31 @@ function setGithubPlanView(project, view) {
  * folds to a narrow strip (a finished phase starts folded); arrows to and
  * from its cards then start or end at the strip.
  */
+/** The PRs that are an issue's work, as a card shows them: those that close it or are linked to it. */
+function githubGraphWorkPrs(item) {
+  return item.isPullRequest ? [] : (item.pullRequests || []).filter(p => p.link !== 'mentions');
+}
+
+/**
+ * A card's PR status in a few characters: the PR that matters most (open,
+ * else merged, else the first) as its number in its state's colour with its
+ * checks, and "+N" for the others. The tooltip names them all.
+ */
+function githubGraphPrMark(prs) {
+  if (!prs.length) return '';
+  const rank = (p) => (p.state === 'OPEN' ? 0 : p.state === 'MERGED' ? 1 : 2);
+  const lead = [...prs].sort((a, b) => rank(a) - rank(b))[0];
+  const state = githubPrState(lead);
+  const stateText = { merged: 'Merged', closed: 'Closed', draft: 'Draft', open: 'Open' };
+  const marks = githubPrMarks(lead);
+  const title = prs.map(p => {
+    const m = githubPrMarks(p);
+    return `#${p.number} ${p.title}: ${stateText[githubPrState(p)]}${m.review ? ', ' + m.review : ''}`;
+  }).join('\n') + '\nClick to review here';
+  return `<button type="button" class="gh-gcard-pr gh-pr--${state}" data-pr="${githubAttr(`${lead.repo}#${lead.number}`)}" title="${githubAttr(title)}">`
+    + `#${lead.number}${marks.html}${prs.length > 1 ? `<span class="gh-gcard-more">+${prs.length - 1}</span>` : ''}</button>`;
+}
+
 function githubGraphHtml(project, result, refText, prefix, selectedKey, state) {
   const { edges, outside } = depEdges(result.items);
   const byKey = new Map(result.items.map(i => [depKey(i), i]));
@@ -401,8 +426,15 @@ function githubGraphHtml(project, result, refText, prefix, selectedKey, state) {
     const title = prefix && item.title.startsWith(prefix) ? item.title.slice(prefix.length) : item.title;
     const done = item.status === 'done' || item.status === 'dropped';
     const waits = !done && openBlockers(item).length;
-    return `<button type="button" class="gh-gcard gh-gcard--${item.status}${done ? ' gh-gcard--done' : ''}${waits ? ' gh-gcard--waits' : ''}${key === selectedKey ? ' selected' : ''}" data-key="${githubAttr(key)}" data-item="${githubAttr(key)}" title="${githubAttr(item.title)}${waits ? '\nWaits on an open issue' : ''}">`
-      + `<span class="gh-gcard-ref">#${item.number}</span><span class="gh-gcard-title">${escapeHtml(title)}</span></button>`;
+    const itemKey = githubItemKey(item);
+    const prs = githubGraphWorkPrs(item);
+    // A div, not a button: its top line holds buttons of its own.
+    return `<div role="button" tabindex="0" class="gh-gcard gh-gcard--${item.status}${done ? ' gh-gcard--done' : ''}${waits ? ' gh-gcard--waits' : ''}${key === selectedKey ? ' selected' : ''}" data-key="${githubAttr(key)}" data-item="${githubAttr(itemKey)}" data-prs="${githubAttr(prs.map(p => `${p.repo}#${p.number}`).join(' '))}" title="${githubAttr(item.title)}${waits ? '\nWaits on an open issue' : ''}">`
+      + `<span class="gh-gcard-top"><span class="gh-gcard-ref">#${item.number}</span><span class="gh-gcard-gap"></span>`
+      + `<span class="gh-gcard-claude">${typeof itemSessionMark === 'function' ? itemSessionMark(itemKey, prs.map(p => `${p.repo}#${p.number}`)) : ''}</span>`
+      + githubGraphPrMark(prs)
+      + (item.isPullRequest || done ? '' : `<button type="button" class="gh-gcard-start" title="Start a session on this issue">${PICONS.play(9)}</button>`)
+      + `</span><span class="gh-gcard-title">${escapeHtml(title)}</span></div>`;
   };
   const back = laid.edges.filter(e => e.back).length;
   const finished = (key) => {
@@ -480,6 +512,15 @@ function bindGithubGraph(project, list) {
       card.onclick = () => {
         if (card.dataset.item) selectGithubItem(project, card.dataset.item, null);
         else if (card.dataset.url) window.api.openExternal(card.dataset.url);
+      };
+      if (card.tagName !== 'BUTTON') card.onkeydown = (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === card) { e.preventDefault(); card.click(); } };
+      const pr = card.querySelector('.gh-gcard-pr');
+      if (pr) pr.onclick = (e) => { e.stopPropagation(); selectGithubItem(project, card.dataset.item, pr.dataset.pr); };
+      const start = card.querySelector('.gh-gcard-start');
+      if (start) start.onclick = (e) => {
+        e.stopPropagation();
+        const found = findGithubItemWithSource(state, card.dataset.item);
+        if (found && typeof showGithubStartMenu === 'function') showGithubStartMenu(project, { repo: found.item.repo, prompt: githubItemPrompt(found.result, found.item), itemText: githubItemKey(found.item), prs: githubOpenPrKeys(found.item), waits: openBlockers(found.item) }, start);
       };
       card.onmouseenter = () => {
         graph.classList.add('gh-graph--focus');
