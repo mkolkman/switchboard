@@ -206,9 +206,9 @@ function githubViewPlan({ plan, items: rows }, selectedKey, drawRow) {
   const icon = typeof SESSION_CONTEXT_ICONS !== 'undefined' ? SESSION_CONTEXT_ICONS.map() : '';
   return `<div class="ghv-plan${open ? '' : ' ghv-plan--shut'}">
       <div class="ghv-plan-h" data-plan="${escapeHtml(key)}" title="${escapeHtml(`${plan.title}\n${prs} PRs in this list. Click to ${open ? 'fold' : 'unfold'}`)}">
-        <span class="ghv-fold${open ? '' : ' shut'}">${PICONS.chevronDown(9)}</span><span class="ghv-plan-icon">${icon}</span><span class="ghv-plan-name">${escapeHtml(name)}</span>
+        <span class="ghv-fold${open ? '' : ' shut'}">${PICONS.chevronDown(9)}</span><span class="ghv-plan-name">${escapeHtml(name)}</span>
         <span class="ghv-count">${prs}</span><span class="ws-flex"></span>
-        <button type="button" class="ghv-plan-open" data-plan-open="${escapeHtml(key)}" data-url="${escapeHtml(plan.url || '')}" title="${plan.project ? `Open ${escapeHtml(plan.project.name)}'s plan` : 'Open the map on GitHub'}">${PICONS.chevronRight(10)}</button></div>
+        <button type="button" class="ghv-plan-open" data-plan-open="${escapeHtml(key)}" data-url="${escapeHtml(plan.url || '')}" title="${plan.project ? `Open ${escapeHtml(plan.project.name)}'s plan` : 'Open the map on GitHub'}">${icon}</button></div>
       ${open ? `<div class="ghv-plan-rows">${rows.map(drawRow).join('')}</div>` : ''}
     </div>`;
 }
