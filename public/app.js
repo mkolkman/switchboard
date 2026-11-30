@@ -1639,9 +1639,19 @@ initGridObservers();
     }
     // Cmd+A picker, Cmd+E archive, Cmd+N or N quick session
     if (handleSessionShortcut(e)) return;
-    // Session navigation: Cmd+Shift+[/], Cmd+Arrow
-    handleSessionNavKey(e);
+    // Session navigation: Cmd+Shift+[/], Cmd+Arrow, only while a session is on screen
+    // and not in a text field, where Cmd+Arrow moves the cursor.
+    if (sessionsOnScreen() && !isEditableTarget(e.target)) handleSessionNavKey(e);
   });
+}
+
+/** Whether the main area shows a session or the grid, not another tab's screen. */
+function sessionsOnScreen() {
+  return terminalArea.style.display !== 'none' && !!terminalArea.offsetParent;
+}
+
+function isEditableTarget(el) {
+  return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 }
 
 // Warm up xterm.js renderer so first terminal open is fast
