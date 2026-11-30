@@ -711,6 +711,9 @@ const SESSION_CONTEXT_STATE_ICONS = {
 const terminalHeaderContext = document.getElementById('terminal-header-context');
 
 /** The back button, the breadcrumb and the Hide button for the session on screen. */
+/** How many PRs and issues the session header shows in a row before "+N". */
+const SESSION_HEADER_WORKS = 5;
+
 function renderSessionContextHeader() {
   if (!terminalHeaderContext) return;
   const id = activeSessionId;
@@ -721,8 +724,16 @@ function renderSessionContextHeader() {
   const label = sessionContextLabel(id);
   const works = all.filter(c => c.kind === 'pr' || c.kind === 'issue');
   const main = works.find(c => c.key === label?.key) || works[0] || null;
-  const others = works.filter(c => c !== main);
-  const contexts = all.filter(c => !others.includes(c));
+  // Up to five in a row, the main one first; any more behind "+N".
+  const shown = main ? [main, ...works.filter(c => c !== main)].slice(0, SESSION_HEADER_WORKS) : [];
+  const others = works.filter(c => !shown.includes(c));
+  const last = shown[shown.length - 1];
+  // The shown ones together, in that order, where the first of them was.
+  const contexts = [];
+  for (const c of all) {
+    if (!works.includes(c)) contexts.push(c);
+    else if (c === works[0]) contexts.push(...shown);
+  }
   const prCtx = main?.kind === 'pr' ? main : null;
   const stack = prCtx ? sessionCtxStack(prCtx.key) : null;
   const place = stack ? githubStackPlace(stack, Number(String(prCtx.ref || prCtx.key).split('#')[1])) : null;
@@ -734,12 +745,11 @@ function renderSessionContextHeader() {
   const back = origin && !split ? `<button type="button" class="ctx-back" data-ctx-back="1" title="${escapeHtml(`Back to ${origin.label}, where this session was opened`).replace(/"/g, '&quot;')}">${PICONS.back(11)}<span>${escapeHtml(named ? 'Back' : origin.label)}</span></button>` : '';
   // Project › what it works on · and more: a chevron after the project, a dot between the rest.
   const crumbs = contexts.map((c, i) => {
-    const sep = !i ? '' : (contexts[i - 1].kind === 'project' ? '<span class="ctx-sep">›</span>' : '<span class="ctx-sep">·</span>');
+    const sep = !i ? '' : (contexts[i - 1].kind === 'project' ? '<span class="ctx-sep">›</span>' : '<span class="ctx-sep ctx-sep--dot"></span>');
     const status = sessionContextStatus(c);
     const title = status ? `${c.title}\n${status.text}` : c.title;
-    const extra = c !== main ? ''
-      : (others.length ? `<button type="button" class="session-ref-btn ctx-ref-btn" data-ctx-more title="${escapeHtml(`Also works on:\n${others.map(o => { const t = o.kind === 'pr' ? sessionCtxPr(o.key)?.title : ''; return t ? `${o.label}: ${t}` : o.label; }).join('\n')}\nClick for the list`).replace(/"/g, '&quot;')}">+${others.length}</button>` : '')
-      + (place && stack.entries.length > 1 ? `<button type="button" class="session-ref-btn ctx-ref-btn session-ref-stack" data-ctx-stack title="${escapeHtml(`${prCtx.label} is ${place.entry.position} of ${stack.size} in stack #${stack.number}, onto ${stack.base}\nClick to see the whole stack`).replace(/"/g, '&quot;')}">${GITHUB_STACK_ICON}${place.entry.position}/${stack.size}</button>` : '');
+    const extra = (c === last && others.length ? `<button type="button" class="session-ref-btn ctx-ref-btn" data-ctx-more title="${escapeHtml(`Also works on:\n${others.map(o => { const t = o.kind === 'pr' ? sessionCtxPr(o.key)?.title : ''; return t ? `${o.label}: ${t}` : o.label; }).join('\n')}\nClick for the list`).replace(/"/g, '&quot;')}">+${others.length}</button>` : '')
+      + (c === main && place && stack.entries.length > 1 ? `<button type="button" class="session-ref-btn ctx-ref-btn session-ref-stack" data-ctx-stack title="${escapeHtml(`${prCtx.label} is ${place.entry.position} of ${stack.size} in stack #${stack.number}, onto ${stack.base}\nClick to see the whole stack`).replace(/"/g, '&quot;')}">${GITHUB_STACK_ICON}${place.entry.position}/${stack.size}</button>` : '');
     return `${sep}<button type="button" class="ctx-crumb ctx-crumb--${c.kind}${status ? ` ctx-state--${status.state}` : ''}${c.detected ? ' ctx-crumb--detected' : ''}" data-ctx="${i}" title="${escapeHtml(title).replace(/"/g, '&quot;')}">${sessionContextInner(c, status)}</button>${extra}`;
   }).join('');
   // Beside a page: take the session full width in the Sessions tab (its back button returns), or hide it.

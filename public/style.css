@@ -1520,7 +1520,7 @@ body { display: flex; flex-direction: column; }
 
 /* What the session works on (session-context.js): a row under the header's name. */
 #terminal-header { flex-wrap: wrap; row-gap: 6px; }
-#terminal-header-context { order: 3; flex: 1 1 100%; display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 11.5px; -webkit-app-region: no-drag; }
+#terminal-header-context { order: 3; flex: 1 1 100%; display: flex; align-items: center; gap: 2px; min-width: 0; font-size: 11.5px; -webkit-app-region: no-drag; }
 .ctx-back, .ctx-crumb, .ctx-hide {
   display: inline-flex; align-items: center; gap: 4px; max-width: 280px; padding: 2px 7px; border-radius: 5px; border: 1px solid transparent;
   background: none; color: #a8aec8; font: inherit; cursor: pointer; white-space: nowrap;
@@ -1534,6 +1534,9 @@ body { display: flex; flex-direction: column; }
 .ctx-crumb--alert, .ctx-crumb--logs { color: #e0b860; }
 .ctx-crumb--detected { font-style: italic; }
 #terminal-header-context .ctx-sep { color: #55556a; height: auto; background: none; margin: 0; }
+/* Between the crumbs after the project: a small dot on the text's middle. */
+#terminal-header-context .ctx-sep--dot { flex: none; width: 3px; height: 3px; border-radius: 50%; background: #55556a; margin: 0 1px; }
+#terminal-header-context .ctx-crumb { padding: 2px 5px; }
 .ctx-hide { flex: none; color: #8a8aa0; border-color: rgba(255,255,255,0.08); }
 
 #terminal-header-status {
