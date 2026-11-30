@@ -715,7 +715,17 @@ function renderSessionContextHeader() {
   if (!terminalHeaderContext) return;
   const id = activeSessionId;
   if (!id) { terminalHeaderContext.innerHTML = ''; terminalHeaderContext.style.display = 'none'; return; }
-  const contexts = sessionContexts(id, { withPlan: true });
+  const all = sessionContexts(id, { withPlan: true });
+  // One PR or issue in the breadcrumb, as in the sidebar row: the rest behind
+  // "+N", and its PR's place in a stack behind "pos/size", each a menu.
+  const label = sessionContextLabel(id);
+  const works = all.filter(c => c.kind === 'pr' || c.kind === 'issue');
+  const main = works.find(c => c.key === label?.key) || works[0] || null;
+  const others = works.filter(c => c !== main);
+  const contexts = all.filter(c => !others.includes(c));
+  const prCtx = main?.kind === 'pr' ? main : null;
+  const stack = prCtx ? sessionCtxStack(prCtx.key) : null;
+  const place = stack ? githubStackPlace(stack, Number(String(prCtx.ref || prCtx.key).split('#')[1])) : null;
   const origin = sessionOrigins.get(id);
   const split = sessionSplitActive();
   // Beside its page the origin is already in view: no back button then.
@@ -727,7 +737,10 @@ function renderSessionContextHeader() {
     const sep = !i ? '' : (contexts[i - 1].kind === 'project' ? '<span class="ctx-sep">›</span>' : '<span class="ctx-sep">·</span>');
     const status = sessionContextStatus(c);
     const title = status ? `${c.title}\n${status.text}` : c.title;
-    return `${sep}<button type="button" class="ctx-crumb ctx-crumb--${c.kind}${status ? ` ctx-state--${status.state}` : ''}${c.detected ? ' ctx-crumb--detected' : ''}" data-ctx="${i}" title="${escapeHtml(title).replace(/"/g, '&quot;')}">${sessionContextInner(c, status)}</button>`;
+    const extra = c !== main ? ''
+      : (others.length ? `<button type="button" class="session-ref-btn ctx-ref-btn" data-ctx-more title="${escapeHtml(`Also works on:\n${others.map(o => { const t = o.kind === 'pr' ? sessionCtxPr(o.key)?.title : ''; return t ? `${o.label}: ${t}` : o.label; }).join('\n')}\nClick for the list`).replace(/"/g, '&quot;')}">+${others.length}</button>` : '')
+      + (place && stack.entries.length > 1 ? `<button type="button" class="session-ref-btn ctx-ref-btn session-ref-stack" data-ctx-stack title="${escapeHtml(`${prCtx.label} is ${place.entry.position} of ${stack.size} in stack #${stack.number}, onto ${stack.base}\nClick to see the whole stack`).replace(/"/g, '&quot;')}">${GITHUB_STACK_ICON}${place.entry.position}/${stack.size}</button>` : '');
+    return `${sep}<button type="button" class="ctx-crumb ctx-crumb--${c.kind}${status ? ` ctx-state--${status.state}` : ''}${c.detected ? ' ctx-crumb--detected' : ''}" data-ctx="${i}" title="${escapeHtml(title).replace(/"/g, '&quot;')}">${sessionContextInner(c, status)}</button>${extra}`;
   }).join('');
   // Beside a page: take the session full width in the Sessions tab (its back button returns), or hide it.
   const walkHere = split && activeTab === 'sessions' && mainEl.classList.contains('pr-walk');
@@ -737,6 +750,10 @@ function renderSessionContextHeader() {
   terminalHeaderContext.innerHTML = `${back}${crumbs}<span class="ws-flex"></span>${hide}`;
   terminalHeaderContext.style.display = back || crumbs || hide ? '' : 'none';
   terminalHeaderContext.querySelectorAll('[data-ctx]').forEach(b => { b.onclick = () => contexts[Number(b.dataset.ctx)]?.open(); });
+  const moreBtn = terminalHeaderContext.querySelector('[data-ctx-more]');
+  if (moreBtn) moreBtn.onclick = () => showSessionRefsMenu(others, moreBtn);
+  const stackBtn = terminalHeaderContext.querySelector('[data-ctx-stack]');
+  if (stackBtn) stackBtn.onclick = () => showSessionStackMenu(stack, place.entry.number, stackBtn);
   const backBtn = terminalHeaderContext.querySelector('[data-ctx-back]');
   if (backBtn) backBtn.onclick = () => origin.restore();
   const fullBtn = terminalHeaderContext.querySelector('[data-ctx-full]');

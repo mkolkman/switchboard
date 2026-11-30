@@ -1533,7 +1533,7 @@ body { display: flex; flex-direction: column; }
 .ctx-crumb--ticket { color: #7ee2a0; }
 .ctx-crumb--alert, .ctx-crumb--logs { color: #e0b860; }
 .ctx-crumb--detected { font-style: italic; }
-.ctx-sep { color: #55556a; }
+#terminal-header-context .ctx-sep { color: #55556a; height: auto; background: none; margin: 0; }
 .ctx-hide { flex: none; color: #8a8aa0; border-color: rgba(255,255,255,0.08); }
 
 #terminal-header-status {
@@ -8533,6 +8533,8 @@ button.gh-srow-line { width: 100%; padding: 0; border: 0; background: none; font
 }
 .session-ref-btn:hover { background: rgba(138,146,232,0.24); color: #c4c8f0; }
 .session-ref-btn .gh-stack-icon { width: 10px; height: 10px; }
+/* In the session header: beside its PR crumb, a little larger to match the crumbs. */
+.ctx-ref-btn { height: 17px; padding: 0 6px; font-size: 10px; margin-left: 2px; }
 .ctx-ref-icon { display: inline-flex; color: #9aa2ff; }
 .ctx-stack-node {
   display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 50%; box-sizing: border-box;
