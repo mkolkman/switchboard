@@ -1875,6 +1875,7 @@ ipcMain.handle('github-map-plans', (_e, opts) => projectMaps.asResult(projectMap
 
 const NOT_A_PR_BRANCH = new Set(['main', 'master', 'develop', 'development', 'staging']);
 const { sessionOpenedPrsIn, transcriptsChangedAt } = require('./session-opened-prs');
+const { countedBranch, parseFolderGit } = require('./session-branch');
 const branchPrCache = new Map(); // "owner/repo|branch" → { at, pr }
 
 /**
@@ -1901,17 +1902,30 @@ function sessionBranch(row) {
   return null;
 }
 
-/**
- * Whether to read the folder's own branch instead of the one in the
- * transcript: only when the session moved out of the folder it started in
- * (into a worktree), since gitBranch then names the start folder's branch. In
- * the folder it started in, the transcript's branch is what it worked on; that
- * folder's branch now is whatever was checked out since.
- */
+/** Whether the session's last folder lies outside the folder it started in. */
 function sessionMovedFolder(row, cwd) {
   if (!row.projectPath || !cwd) return true;
   const rel = path.relative(row.projectPath, cwd);
   return rel.startsWith('..') || path.isAbsolute(rel);
+}
+
+/** A folder's branch now and whether it is a linked worktree; null when it is no git folder. */
+function folderGit(cwd, timeout) {
+  if (!cwd || !fs.existsSync(cwd)) return Promise.resolve(null);
+  return new Promise(resolve => execFile('git', ['-C', cwd, 'rev-parse', '--git-dir', '--git-common-dir', '--abbrev-ref', 'HEAD'], { timeout },
+    (err, out) => resolve(err ? null : parseFolderGit(out, cwd))));
+}
+
+/**
+ * The branch a session works on itself (session-branch.js): the one Claude
+ * recorded in its start folder, or a worktree's it moved into. Never the
+ * branch of a shared checkout it only read in, which could tie it to a plan
+ * it has nothing to do with.
+ */
+async function sessionCountedBranch(row, found, timeout) {
+  const moved = sessionMovedFolder(row, found.cwd);
+  const folder = moved ? await folderGit(found.cwd, timeout) : null;
+  return countedBranch({ recorded: found.branch, moved, folder });
 }
 
 // --- Sessions working on a branch (the PR panel's list) ---
@@ -1927,12 +1941,7 @@ async function sessionWorkBranch(row) {
   if (known && known.mtime === mtime) return known;
   let found = null;
   try { found = sessionBranch(row); } catch {}
-  let branch = found?.branch || null;
-  // A session that moved into a worktree says so only through its cwd: read that folder's own branch.
-  if (found?.cwd && (!branch || sessionMovedFolder(row, found.cwd)) && fs.existsSync(found.cwd)) {
-    const own = await new Promise(resolve => execFile('git', ['-C', found.cwd, 'rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 3000 }, (err, out) => resolve(err ? null : String(out).trim())));
-    if (own && own !== 'HEAD') branch = own;
-  }
+  const branch = found?.cwd ? await sessionCountedBranch(row, found, 3000) : null;
   const repo = found?.cwd ? repoInfoForPath(found.cwd) : null;
   const entry = { mtime, repo: repo ? `${repo.owner}/${repo.name}` : null, branch };
   sessionWorkBranches.set(row.sessionId, entry);
@@ -1989,9 +1998,7 @@ async function sessionBranchPrOf(row) {
   let found = null;
   try { found = sessionBranch(row); } catch { return { pr: null }; }
   if (!found) return { pr: null };
-  // The folder's own branch now; a detached HEAD (a rebase in progress) or a gone folder leaves Claude's.
-  const own = await new Promise(resolve => execFile('git', ['-C', found.cwd, 'rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 5000 }, (err, out) => resolve(err ? null : String(out).trim())));
-  if (own && own !== 'HEAD' && (!found.branch || sessionMovedFolder(row, found.cwd))) found.branch = own;
+  found.branch = await sessionCountedBranch(row, found, 5000);
   if (!found.branch || found.branch === 'HEAD' || NOT_A_PR_BRANCH.has(found.branch)) return { pr: null };
   const repo = repoInfoForPath(found.cwd);
   if (!repo) return { pr: null };
