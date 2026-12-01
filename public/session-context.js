@@ -480,6 +480,59 @@ function sessionSplitActive() {
   return mainEl.classList.contains('pr-walk') || [...sessionSplits.values()].some(spec => mainEl.classList.contains(spec.className));
 }
 
+// --- Cmd+arrow in a tab with a session beside its page ---
+// There the arrows step through the page's own list (PRs, tickets, alerts)
+// instead of through sessions; the session beside it follows: the selected
+// entity's running session, or none.
+
+const SPLIT_STEP_ROWS = {
+  github: { root: () => githubViewContent, rows: '.ghv-row[data-item]', current: 'selected', follow: () => followGithubSelection(GITHUB_VIEW_PROJECT) },
+  helpscout: { root: () => helpscoutViewContent, rows: '.ghv-row[data-conv]', current: 'selected' },
+  grafana: { root: () => grafanaViewContent, rows: '.gfv-row:not([data-obs-fold])', current: 'active' },
+  // A project's plan only while a session sits beside it; else its sessions as usual.
+  projects: {
+    root: () => projectViewer, rows: '.gh-item[data-item]', current: 'selected',
+    applies: () => mainEl.classList.contains('proj-split') || mainEl.classList.contains('pr-walk'),
+    follow: () => { const project = selectedProject(); if (project) followGithubSelection(project); },
+  },
+};
+
+/** Whether Cmd+arrow steps through this tab's own list now. */
+function splitStepApplies() {
+  const step = SPLIT_STEP_ROWS[activeTab];
+  return !!step && !gridViewActive && (!step.applies || step.applies());
+}
+
+/** Select the next (dir 1) or previous (-1) row of the tab's list. False when the tab has none to step. */
+function stepSplitEntity(dir) {
+  if (!splitStepApplies()) return false;
+  const step = SPLIT_STEP_ROWS[activeTab];
+  const rows = [...(step.root()?.querySelectorAll(step.rows) || [])].filter(r => r.offsetParent !== null);
+  if (!rows.length) return true;
+  const at = rows.findIndex(r => r.classList.contains(step.current));
+  const next = rows[at === -1 ? (dir > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, at + dir))];
+  if (next === rows[at]) return true;
+  next.click();
+  if (step.follow) step.follow();
+  // The list redraws on selecting: bring the new selection into view.
+  requestAnimationFrame(() => step.root()?.querySelector(`${step.rows}.${step.current}`)?.scrollIntoView({ block: 'nearest' }));
+  return true;
+}
+
+/** After stepping to a PR or issue: its running session beside the page, or the page alone. */
+function followGithubSelection(project) {
+  const sel = githubTabState(project.id).selection;
+  if (!sel) { leaveSessionSplit(); return; }
+  const key = sel.view === 'issue' ? sel.itemKey : sel.view;
+  const ids = sel.view === 'issue' ? sessionsLinkedTo('issue', String(key).toLowerCase()) : prSessionIds(project, key);
+  const id = ids.find(sid => openSessions.has(sid) && !openSessions.get(sid).closed);
+  if (!id) { leaveSessionSplit(); return; }
+  if (id === activeSessionId && sessionSplitActive()) return;
+  rememberSessionOrigin(id);
+  if (!project.isGithubView) projectSplitSessions.add(id);
+  showSession(id);
+}
+
 // --- A PR walkthrough: the session on the left, the PR's files on the right ---
 // A walkthrough session (/pr-walkthrough) sends the files of each step it
 // explains through its show_pr_files tool (preview-mcp.js). They show in Files

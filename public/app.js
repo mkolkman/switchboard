@@ -1639,9 +1639,9 @@ initGridObservers();
     }
     // Cmd+A picker, Cmd+E archive, Cmd+N or N quick session
     if (handleSessionShortcut(e)) return;
-    // Session navigation: Cmd+Shift+[/], Cmd+Arrow, only while a session is on screen
-    // and not in a text field, where Cmd+Arrow moves the cursor.
-    if (sessionsOnScreen() && !isEditableTarget(e.target)) handleSessionNavKey(e);
+    // Session navigation: Cmd+Shift+[/], Cmd+Arrow, only while a session is on screen or in
+    // a tab whose list it steps through, and not in a text field, where Cmd+Arrow moves the cursor.
+    if ((sessionsOnScreen() || splitStepApplies()) && !isEditableTarget(e.target)) handleSessionNavKey(e);
   });
 }
 

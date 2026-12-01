@@ -537,6 +537,12 @@ function isSessionNavKey(e) {
   return false;
 }
 
+// In a tab with a session beside its page, the page's own list (session-context.js); else the sessions.
+function stepOrNavigate(dir) {
+  if (typeof stepSplitEntity === 'function' && stepSplitEntity(dir)) return;
+  navigateSession(dir);
+}
+
 function handleSessionNavKey(e) {
   const mod = isMac ? e.metaKey : e.ctrlKey;
   if (!mod || e.altKey) return false;
@@ -545,7 +551,7 @@ function handleSessionNavKey(e) {
   // On macOS, Shift changes e.key to { / }, so check code for reliable matching
   if (e.shiftKey && (e.code === 'BracketLeft' || e.code === 'BracketRight')) {
     e.preventDefault();
-    if (e.type === 'keydown') navigateSession(e.code === 'BracketLeft' ? -1 : 1);
+    if (e.type === 'keydown') stepOrNavigate(e.code === 'BracketLeft' ? -1 : 1);
     return true;
   }
 
@@ -558,7 +564,7 @@ function handleSessionNavKey(e) {
         navigateGrid(dirMap[e.key]);
       } else {
         const dir = (e.key === 'ArrowLeft' || e.key === 'ArrowUp') ? -1 : 1;
-        navigateSession(dir);
+        stepOrNavigate(dir);
       }
     }
     return true;
