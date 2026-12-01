@@ -544,8 +544,9 @@ function observabilityFeaturesHtml(componentId, tag) {
 
 /** Alert rows (active ones, the quiet ones folded), or a calm line; `quietOnly` where the active ones show above. */
 function observabilityAlertsHtml(alerts, foldId, { quietOnly = false } = {}) {
-  const active = alerts.filter(OBS_ACTIVE);
-  const quiet = alerts.filter(a => !OBS_ACTIVE(a));
+  // Snoozed ones stay in sight, below the active ones (grafana-snooze.js).
+  const active = [...alerts.filter(OBS_ACTIVE), ...alerts.filter(a => a.realState)];
+  const quiet = alerts.filter(a => !OBS_ACTIVE(a) && !a.realState);
   if (!grafanaViewState.config?.hasToken) return '<div class="gh-muted">Grafana is not connected. <button type="button" class="obs-link" data-obs-connect="1">Connect</button></div>';
   const open = observabilityState.unfolded.has(foldId);
   return `${quietOnly ? '' : active.length ? active.map(grafanaAlertRow).join('') : '<div class="gh-muted">Nothing firing.</div>'}

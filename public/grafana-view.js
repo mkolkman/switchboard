@@ -80,6 +80,7 @@ async function loadGrafanaAlerts() {
   if (result?.error) { s.alertsError = result.error; paintGrafanaBadge(); return; }
   s.alertsError = null;
   s.alerts = result.alerts || [];
+  writeGrafanaSnoozes(applyGrafanaSnoozes(s.alerts, readGrafanaSnoozes()));
   const firing = new Set(s.alerts.filter(a => a.state === 'firing').map(a => a.uid));
   // The first read only sets the baseline: what fired before the app started is no news.
   if (s.firing) {
@@ -87,6 +88,39 @@ async function loadGrafanaAlerts() {
   }
   s.firing = firing;
   paintGrafanaBadge();
+}
+
+/** Snooze an alert rule (`until`: ms, or null for until it resolves), or end its snooze (`until` undefined). */
+function setGrafanaSnooze(uid, until) {
+  const s = grafanaViewState;
+  const snoozes = readGrafanaSnoozes();
+  if (until === undefined) delete snoozes[uid];
+  else snoozes[uid] = { until, at: Date.now() };
+  // Back to what Grafana said, then mark again with the new snoozes.
+  for (const a of s.alerts || []) if (a.realState) { a.state = a.realState; delete a.realState; delete a.snoozedUntil; }
+  writeGrafanaSnoozes(applyGrafanaSnoozes(s.alerts || [], snoozes));
+  // An alert woken up while firing is no news: it was firing all along.
+  s.firing = new Set((s.alerts || []).filter(a => a.state === 'firing').map(a => a.uid));
+  paintGrafanaBadge();
+  if (activeTab === 'grafana') { renderGrafanaList(); renderGrafanaMain(); }
+  if (typeof renderSidebarRail === 'function') renderSidebarRail();
+}
+
+/** The snooze menu of an alert, at a point on screen. */
+// Right-click an alert row, wherever it shows.
+document.addEventListener('contextmenu', (e) => {
+  const row = e.target.closest?.('.gfv-row[data-alert]');
+  const a = row && (grafanaViewState.alerts || []).find(x => x.uid === row.dataset.alert);
+  if (!a || !(a.realState || a.state === 'firing' || a.state === 'pending')) return;
+  e.preventDefault();
+  showGrafanaSnoozeMenu(a, { x: e.clientX, y: e.clientY });
+});
+
+function showGrafanaSnoozeMenu(a, at) {
+  const items = a.realState
+    ? [{ head: `Snoozed ${grafanaSnoozeText(a.snoozedUntil)}` }, { label: 'Wake up now', onClick: () => setGrafanaSnooze(a.uid, undefined) }]
+    : [{ head: 'Snooze in Switchboard' }, ...GRAFANA_SNOOZE_CHOICES.map(c => ({ label: c.label, onClick: () => setGrafanaSnooze(a.uid, c.until(Date.now())) }))];
+  showContextMenu(items, at);
 }
 
 /** The backend service the page is about ({ platform, app } of grafana.js), or null. */
@@ -171,7 +205,8 @@ function grafanaAlertRow(a) {
   const s = grafanaViewState;
   const platform = grafanaPlatform(a.platform)?.label;
   const active = s.selected.kind === 'alert' && s.selected.id === a.uid;
-  return `<button type="button" class="gfv-row${active ? ' active' : ''}" data-alert="${gfvAttr(a.uid)}" title="${gfvAttr(`${a.title}\n${a.group}${a.activeAt ? `\nsince ${formatDate(new Date(a.activeAt))}` : ''}`)}">
+  const snoozed = a.realState ? `\nSnoozed ${grafanaSnoozeText(a.snoozedUntil)} (${a.realState})` : '';
+  return `<button type="button" class="gfv-row${active ? ' active' : ''}${a.realState ? ' gfv-row--snoozed' : ''}" data-alert="${gfvAttr(a.uid)}" title="${gfvAttr(`${a.title}\n${a.group}${a.activeAt ? `\nsince ${formatDate(new Date(a.activeAt))}` : ''}${snoozed}\nRight-click to snooze`)}">
       <span class="gfv-dot gfv-dot--${gfvAttr(a.state)}"></span><span class="gfv-row-title">${escapeHtml(a.title)}</span>
       ${platform ? `<span class="gfv-plat">${escapeHtml(platform)}</span>` : ''}</button>`;
 }
@@ -359,7 +394,8 @@ function grafanaDuration(iso) {
 
 /** "Firing since 19:38 (12 min)", with the day when it is not today. */
 function grafanaSinceText(a) {
-  const state = a.state === 'firing' ? 'Firing' : a.state === 'pending' ? 'Pending' : '';
+  const real = a.realState || a.state;
+  const state = real === 'firing' ? 'Firing' : real === 'pending' ? 'Pending' : '';
   if (!state || !a.activeAt) return state ? `${state}` : 'Not firing';
   const d = new Date(a.activeAt);
   const today = d.toDateString() === new Date().toDateString();
@@ -396,10 +432,11 @@ function grafanaAlertHtml(a) {
   else if (!model.items.length) graph = '<div class="gfa-chart gfa-chart--empty gh-muted">No data for this query in this range.</div>';
   else graph = `<div class="gfa-chart" id="gfa-chart"></div><div class="gfa-hint gh-muted">${model.compare ? 'Solid: now. Dotted: the same time ' + escapeHtml(model.compare.offset) + ' earlier. ' : ''}Drag across the graph to zoom in, double-click to zoom out.</div>`;
   return `<div class="gfv-page gfa-page">
-      <div class="gfv-title"><span class="gfv-pill gfv-pill--${gfvAttr(a.state)}">${escapeHtml(a.state)}</span>${escapeHtml(a.title)}</div>
+      <div class="gfv-title"><span class="gfv-pill gfv-pill--${gfvAttr(a.state)}">${escapeHtml(a.realState ? `${a.realState}, snoozed` : a.state)}</span>${escapeHtml(a.title)}</div>
       <div class="gfv-meta">${platform ? `<span class="gfv-plat">${escapeHtml(platform.label)}</span>` : '<span>infrastructure</span>'}
         <span>${escapeHtml(grafanaSinceText(a))}</span>${counts ? `<span>${escapeHtml(counts)}</span>` : ''}
         <span class="ws-flex"></span>
+        ${a.realState || OBS_ACTIVE(a) ? `<button type="button" class="ws-ghost" id="gfv-alert-snooze" title="Keep it out of the badge and notifications, in Switchboard only">${PICONS.clock(12)}<span>${a.realState ? escapeHtml(`Snoozed ${grafanaSnoozeText(a.snoozedUntil)}`) : 'Snooze'}</span></button>` : ''}
         <button type="button" class="ws-ghost" id="gfv-alert-open">${PICONS.open(12)}<span>Open in Grafana</span></button>
         <button type="button" class="ws-btn ws-btn--sm" id="gfv-alert-claude">${ICONS.claude(12)}<span>Ask Claude</span></button></div>
       ${notes ? `<div class="gfv-notes gh-md">${githubMarkdown(notes)}</div>` : ''}
@@ -468,6 +505,8 @@ function bindGrafanaAlert() {
       onZoom: (start, end) => { chart.zoom = start ? { start, end } : null; repaint(); },
     });
   }
+  const snoozeBtn = grafanaViewer.querySelector('#gfv-alert-snooze');
+  if (snoozeBtn) snoozeBtn.onclick = () => { const r = snoozeBtn.getBoundingClientRect(); showGrafanaSnoozeMenu(a, { x: r.left, y: r.bottom + 4 }); };
   grafanaViewer.querySelector('#gfv-alert-open').onclick = () => window.api.openExternal(`${s.config.url}/alerting/grafana/${encodeURIComponent(a.uid)}/view`);
   grafanaViewer.querySelector('#gfv-alert-claude').onclick = () => askClaudeAboutGrafanaAlert(a);
 }
