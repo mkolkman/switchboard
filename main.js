@@ -2667,6 +2667,7 @@ function startTerminalActivitySweep() {
 const sessionTransitions = require('./session-transitions');
 sessionTransitions.init({
   PROJECTS_DIR, activeSessions, getMainWindow: () => mainWindow, log, copySessionAssignment,
+  archiveSession: (id) => setArchived(id, 1),
   // Re-keying has to reach the daemon as well: it keys sessions and their output
   // frames by the same id.
   rekeyMcpServer: (oldId, newId) => {

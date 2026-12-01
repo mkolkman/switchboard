@@ -5,7 +5,7 @@ const fs = require('fs');
  * Fork / plan-accept detection for active PTY sessions.
  * Call init(ctx) once with shared context.
  */
-let PROJECTS_DIR, activeSessions, getMainWindow, log, rekeyMcpServer, copySessionAssignment;
+let PROJECTS_DIR, activeSessions, getMainWindow, log, rekeyMcpServer, copySessionAssignment, archiveSession;
 
 function init(ctx) {
   PROJECTS_DIR = ctx.PROJECTS_DIR;
@@ -16,9 +16,14 @@ function init(ctx) {
   // A fork inherits its parent's project (db.js). Optional so the
   // tests that exercise detection alone need not provide it.
   copySessionAssignment = ctx.copySessionAssignment || null;
+  // The transcript a /clear left behind goes to the archive: one row per terminal.
+  archiveSession = ctx.archiveSession || null;
 }
 
-// --- Fork / plan-accept detection ---
+// --- Fork / plan-accept / clear detection ---
+
+// How close the /clear entry of a new transcript lies to the old one's last write.
+const CLEAR_WINDOW_MS = 20 * 1000;
 
 /** Read first few lines of a new .jsonl to extract signals.
  *  Skips file-history-snapshot lines which can be very large (tens of KB)
@@ -36,6 +41,7 @@ function readNewSessionSignals(filePath) {
     let slug = null;
     let parentSessionId = null;
     let hasSnapshots = false;
+    let clearedAt = null; // when /clear started this transcript in a running session
     for (const line of lines) {
       const entry = JSON.parse(line);
       // Skip snapshot lines — they carry no fork/session signals
@@ -45,12 +51,18 @@ function readNewSessionSignals(filePath) {
       if (entry.slug && !slug) slug = entry.slug;
       // --fork-session copies messages with original sessionId
       if (entry.sessionId && !parentSessionId) parentSessionId = entry.sessionId;
-      // Stop after finding a user or assistant message
-      if (entry.type === 'user' || entry.type === 'assistant') break;
+      if (entry.type === 'user' || entry.type === 'assistant') {
+        const content = typeof entry.message?.content === 'string' ? entry.message.content : '';
+        // /clear opens the new transcript with a caveat line, then the command itself.
+        if (content.includes('<local-command-caveat>')) continue;
+        if (content.includes('<command-name>/clear</command-name>')) clearedAt = Date.parse(entry.timestamp) || null;
+        // Stop after finding a user or assistant message
+        break;
+      }
     }
-    return { forkedFrom, planContent, slug, parentSessionId, hasSnapshots };
+    return { forkedFrom, planContent, slug, parentSessionId, hasSnapshots, clearedAt };
   } catch {
-    return { forkedFrom: null, planContent: false, slug: null, parentSessionId: null, hasSnapshots: false };
+    return { forkedFrom: null, planContent: false, slug: null, parentSessionId: null, hasSnapshots: false, clearedAt: null };
   }
 }
 
@@ -89,8 +101,10 @@ function detectSessionTransitions(folder) {
 
   for (const [sessionId, session] of [...activeSessions]) {
     // A session whose real id has already been adopted (by the launch matcher,
-    // which claims forks) must not be transitioned a second time.
-    if (session.realSessionId) continue;
+    // which claims forks, or by an earlier transition) is not matched to a
+    // fork again; a Claude session can still /clear any number of times.
+    const clearOnly = !!session.realSessionId;
+    if (clearOnly && session.runtime && session.runtime !== 'claude') continue;
     if (session.exited || session.isPlainTerminal || !session.knownJsonlFiles || session.projectFolder !== folder) {
       if (!session.exited && !session.isPlainTerminal && session.forkFrom) {
         log.info(`[fork-detect] skipped session=${sessionId} forkFrom=${session.forkFrom||'none'} reason=${session.exited ? 'exited' : session.isPlainTerminal ? 'terminal' : !session.knownJsonlFiles ? 'noKnown' : 'folderMismatch('+session.projectFolder+' vs '+folder+')'}`);
@@ -140,9 +154,19 @@ function detectSessionTransitions(folder) {
       }
 
       let matched = false;
+      let kind = null;
+
+      // /clear: a new transcript in the same terminal, begun the moment the old one was last written.
+      if (signals.clearedAt && (!session.runtime || session.runtime === 'claude')) {
+        try {
+          const oldMtime = fs.statSync(path.join(folderPath, sessionId + '.jsonl')).mtimeMs;
+          if (Math.abs(signals.clearedAt - oldMtime) < CLEAR_WINDOW_MS) { matched = true; kind = 'clear'; }
+        } catch {}
+      }
+      if (clearOnly && !matched) continue;
 
       // Fork: forkedFrom.sessionId matches this active PTY or the session it was forked from
-      if (signals.forkedFrom === sessionId || (session.forkFrom && signals.forkedFrom === session.forkFrom)) {
+      if (!matched && (signals.forkedFrom === sessionId || (session.forkFrom && signals.forkedFrom === session.forkFrom))) {
         matched = true;
       }
       // --fork-session: new file's parentSessionId matches the forkFrom source,
@@ -176,7 +200,7 @@ function detectSessionTransitions(folder) {
       }
 
       if (matched) {
-        log.info(`[session-transition] ${sessionId} → ${newId} (${signals.forkedFrom || session.forkFrom ? 'fork' : 'plan-accept'})`);
+        log.info(`[session-transition] ${sessionId} → ${newId} (${kind || (signals.forkedFrom || session.forkFrom ? 'fork' : 'plan-accept')})`);
         session.knownJsonlFiles = new Set(currentFiles);
         session.realSessionId = newId;
         // Update slug from new session
@@ -192,6 +216,9 @@ function detectSessionTransitions(folder) {
             const copied = copySessionAssignment(sessionId, newId);
             if (!copied && session.forkFrom) copySessionAssignment(session.forkFrom, newId);
           } catch (err) { log.error?.('[session-transition] assignment copy failed', err); }
+        }
+        if (kind === 'clear' && archiveSession) {
+          try { archiveSession(sessionId); } catch (err) { log.error?.('[session-transition] archiving the cleared transcript failed', err); }
         }
         const mainWindow = getMainWindow();
         if (mainWindow && !mainWindow.isDestroyed()) {
