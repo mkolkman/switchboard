@@ -1780,13 +1780,29 @@ async function addListDetails(items) {
 
 // The GitHub tab's lists, one search each. Asked in one query they ran into
 // GitHub's ten-second limit (502/504); apart, each is a fifth of the work.
+// Who your review was asked of, also after GitHub dropped the request (stillReviewing).
+const REVIEW_REQUESTED_FIELD = 'requests: timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT], last: 20) { nodes { ... on ReviewRequestedEvent { requestedReviewer { ... on User { login } } } } }';
+
 const MY_PR_SEARCHES = {
   mine: ['is:pr is:open author:@me archived:false sort:updated-desc', 50],
   review: ['is:pr is:open review-requested:@me archived:false sort:updated-desc', 50],
+  // A review that only commented drops the request at GitHub, though you are not done: see stillReviewing.
+  reviewing: ['is:pr is:open reviewed-by:@me -author:@me archived:false sort:updated-desc', 30, REVIEW_REQUESTED_FIELD],
   closedMine: ['is:pr is:closed author:@me archived:false sort:updated-desc', CLOSED_PRS],
   closedRequested: ['is:pr is:closed review-requested:@me archived:false sort:updated-desc', CLOSED_PRS],
   closedReviewed: ['is:pr is:closed reviewed-by:@me -author:@me archived:false sort:updated-desc', CLOSED_PRS],
 };
+
+/**
+ * A PR you reviewed but are not done with: your review was asked for, and
+ * none of yours approved or requested changes, only commented. GitHub drops
+ * the request at a comment, so review-requested:@me no longer finds it.
+ */
+function stillReviewing(node, me) {
+  const asked = (node?.requests?.nodes || []).some(e => e?.requestedReviewer?.login && e.requestedReviewer.login.toLowerCase() === String(me || '').toLowerCase());
+  if (!asked) return false;
+  return !(node.mine?.nodes || []).some(r => r.state === 'APPROVED' || r.state === 'CHANGES_REQUESTED');
+}
 
 /** A GraphQL call that tries once more when GitHub times out (502, 503, 504). */
 async function graphqlRetrying(query, variables) {
@@ -1799,14 +1815,28 @@ async function graphqlRetrying(query, variables) {
   }
 }
 
+/** A PR from a search as a row of the GitHub tab's lists. */
+function prListItem(node) {
+  if (!node?.number) return null;
+  const pr = shapePr(node, 'linked');
+  const item = {
+    repo: pr.repo, number: pr.number, title: pr.title, url: pr.url, state: pr.state === 'OPEN' ? 'OPEN' : 'CLOSED', stateReason: null,
+    updatedAt: pr.updatedAt, author: node.author?.login || 'ghost', assignees: [],
+    pullRequests: [pr], isPullRequest: true,
+    branch: '', labels: [], issues: [], // addListDetails
+  };
+  item.status = itemStatus(item);
+  return item;
+}
+
 async function getMyPullRequests() {
   const me = await ghLogin();
   const failed = [];
   const data = {};
-  await Promise.all(Object.entries(MY_PR_SEARCHES).map(async ([name, [q, first]]) => {
+  await Promise.all(Object.entries(MY_PR_SEARCHES).map(async ([name, [q, first, extra = '']]) => {
     try {
       const result = await graphqlRetrying(`query($me: String, $q: String!) {
-        list: search(query: $q, type: ISSUE, first: ${first}) { nodes { ... on PullRequest { ${PR_FIELDS} createdAt author { login } } } }
+        list: search(query: $q, type: ISSUE, first: ${first}) { nodes { ... on PullRequest { ${PR_FIELDS} createdAt author { login } ${extra} } } }
       }`, { me, q });
       data[name] = result?.list;
     } catch (err) {
@@ -1815,18 +1845,7 @@ async function getMyPullRequests() {
   }));
   // Nothing at all is an error; a list missing is said beside the others.
   if (failed.length === Object.keys(MY_PR_SEARCHES).length) throw new Error(failed[0].error);
-  const toItem = (node) => {
-    if (!node?.number) return null;
-    const pr = shapePr(node, 'linked');
-    const item = {
-      repo: pr.repo, number: pr.number, title: pr.title, url: pr.url, state: pr.state === 'OPEN' ? 'OPEN' : 'CLOSED', stateReason: null,
-      updatedAt: pr.updatedAt, author: node.author?.login || 'ghost', assignees: [],
-      pullRequests: [pr], isPullRequest: true,
-      branch: '', labels: [], issues: [], // addListDetails
-    };
-    item.status = itemStatus(item);
-    return item;
-  };
+  const toItem = prListItem;
   // Merged or closed: yours, and the ones your review was asked for or that
   // you reviewed (a request goes once it is answered), newest first, once each.
   const closed = new Map();
@@ -1836,16 +1855,56 @@ async function getMyPullRequests() {
   }
   const lists = {
     mine: (data?.mine?.nodes || []).map(toItem).filter(Boolean),
-    review: (data?.review?.nodes || []).map(toItem).filter(Boolean),
+    review: reviewList(data?.review?.nodes, (data?.reviewing?.nodes || []).filter(n => stillReviewing(n, me))).map(toItem).filter(Boolean),
     closed: [...closed.values()].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)).slice(0, CLOSED_PRS),
   };
   await Promise.all([
     addReviewChanges([...lists.mine, ...lists.review].flatMap(i => i.pullRequests)),
     addListDetails([...lists.mine, ...lists.review, ...lists.closed]),
   ]);
-  const names = { mine: 'My pull requests', review: 'Review requested', closedMine: 'Merged or closed', closedRequested: 'Merged or closed', closedReviewed: 'Merged or closed' };
+  const names = { mine: 'My pull requests', review: 'Review requested', reviewing: 'Review requested', closedMine: 'Merged or closed', closedRequested: 'Merged or closed', closedReviewed: 'Merged or closed' };
   const missing = [...new Set(failed.map(f => names[f.name]))];
   return { ...lists, missing, fetchedAt: new Date().toISOString() };
+}
+
+/** Asked for your review, then the ones you are still reviewing, newest first, once each. */
+function reviewList(requested = [], reviewing = []) {
+  const seen = new Map();
+  for (const node of [...(requested || []), ...reviewing]) if (node?.number && node.repository) seen.set(`${node.repository.nameWithOwner}#${node.number}`, seen.get(`${node.repository.nameWithOwner}#${node.number}`) || node);
+  return [...seen.values()].sort((a, b) => Date.parse(b.updatedAt || 0) - Date.parse(a.updatedAt || 0));
+}
+
+const SEARCH_PRS = 30;
+
+/**
+ * Every PR in these owners' repos (open, merged or closed) that matches a
+ * search: its words in the title or text, its number, or a word as the
+ * author's login. Newest first.
+ */
+async function searchPullRequests(q, owners = []) {
+  const words = String(q || '').trim().split(/\s+/).filter(Boolean).map(w => w.replace(/^#(?=\d)/, '')).slice(0, 6);
+  const scope = [...new Set(owners.map(String).filter(o => /^[\w.-]+$/.test(o)))].map(o => `user:${o}`).join(' ');
+  if (!words.length || !scope) return { items: [] };
+  const clean = words.filter(w => !/[:"]/.test(w));
+  if (!clean.length) return { items: [] };
+  const base = `is:pr archived:false sort:updated-desc ${scope}`;
+  const queries = [`${base} ${clean.join(' ')}`];
+  // A word that could be a login: PRs by that author, matching the other words.
+  for (const w of clean) if (/^[A-Za-z][\w-]*$/.test(w) && clean.length <= 3) queries.push(`${base} author:${w} ${clean.filter(x => x !== w).join(' ')}`.trim());
+  const me = await ghLogin();
+  const results = await Promise.all(queries.map(query => graphqlRetrying(`query($me: String, $q: String!) {
+    list: search(query: $q, type: ISSUE, first: ${SEARCH_PRS}) { nodes { ... on PullRequest { ${PR_FIELDS} createdAt author { login } } } }
+  }`, { me, q: query }).catch(() => null)));
+  const byKey = new Map();
+  for (const r of results) for (const node of r?.list?.nodes || []) {
+    const item = prListItem(node);
+    if (item && !byKey.has(`${item.repo}#${item.number}`)) byKey.set(`${item.repo}#${item.number}`, item);
+  }
+  // A number asked for: that PR in each repo first.
+  const numbers = new Set(clean.filter(w => /^\d+$/.test(w)).map(Number));
+  const items = [...byKey.values()].sort((a, b) => (numbers.has(b.number) - numbers.has(a.number)) || Date.parse(b.updatedAt) - Date.parse(a.updatedAt)).slice(0, SEARCH_PRS);
+  await addListDetails(items);
+  return { items };
 }
 
 // --- The merge queue, per repo (MoveLab-Studio/merge-queue's README has the rules) ---
@@ -1946,7 +2005,7 @@ function asResult(promise) {
 
 module.exports = {
   parseRef, formatRef, linkedIssueRefs, itemStatus, summarize, shapeIssue, getTracker, ITEM_STATUSES,
-  humanReview, isIgnoredReviewer, queueHold, shapeStack, shapeQueueEntry, orderQueues, getMergeQueues, getMyPullRequests, getPullRequest, pullRequestForBranch, getRefStates, getPrSummaries, setAutoMerge, getFileContent, getPullRequestFiles, getReviewComments, createReviewComment, replyToReviewComment, addComment, setThreadResolved, getIssue, setMergeQueue, setPrType, submitReview, rerunChecks, checksSummary, planPrTypeLabels, mergePullRequest, closePullRequest, asResult, withoutQueueStatus,
+  humanReview, isIgnoredReviewer, queueHold, shapeStack, shapeQueueEntry, orderQueues, getMergeQueues, getMyPullRequests, searchPullRequests, stillReviewing, reviewList, getPullRequest, pullRequestForBranch, getRefStates, getPrSummaries, setAutoMerge, getFileContent, getPullRequestFiles, getReviewComments, createReviewComment, replyToReviewComment, addComment, setThreadResolved, getIssue, setMergeQueue, setPrType, submitReview, rerunChecks, checksSummary, planPrTypeLabels, mergePullRequest, closePullRequest, asResult, withoutQueueStatus,
   phasesFrom, shapeFieldValues, shapeProjectValues, phaseFieldsFor, issueFieldsOf, setIssueField, seedPhaseField, setIssueClosed, renameIssue, createTodo, updatePlan, setIssueMilestone,
   milestonePlanFromTable, seedMilestones, cloneRepo,
   releaseModel, parseReleaseTargets, resolveRelease, getReleaseStatus, markReviewed, graphql,

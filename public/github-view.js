@@ -40,7 +40,46 @@ function setGithubViewFilter(change) {
   // A repo that is not the product's goes when the product changes.
   if ('product' in change && f.repo && f.product && !githubViewItems().some(i => i.repo === f.repo && prProducts(i).includes(f.product))) f.repo = '';
   try { localStorage.setItem(GITHUB_VIEW_FILTER_KEY, JSON.stringify({ product: f.product, repo: f.repo, plan: f.plan, types: f.types })); } catch {}
+  if ('q' in change) searchAllGithubPrs();
   renderGithubViewList();
+}
+
+// --- Searching all pull requests, not only yours ---
+// A search of two or more characters also asks GitHub for every PR in the
+// repos' owners (open, merged or closed): by title, text, number or author.
+// They show under "All pull requests", without the ones already listed.
+
+const GITHUB_SEARCH_DELAY_MS = 400;
+let githubSearchTimer = null;
+
+function searchAllGithubPrs() {
+  const s = githubViewState;
+  const q = githubViewFilter().q.trim();
+  clearTimeout(githubSearchTimer);
+  if (q.length < 2) { s.search = null; syncGithubViewResults(); return; }
+  if (s.search?.q === q) return;
+  s.search = { q, items: s.search?.items || null, loading: true, error: null };
+  githubSearchTimer = setTimeout(async () => {
+    const owners = [...new Set(githubViewItems().map(i => i.repo.split('/')[0]))];
+    const result = await window.api.searchGithubPullRequests(q, owners).catch(err => ({ error: err?.message || String(err) }));
+    if (s.search?.q !== q) return; // typed on meanwhile
+    s.search = { q, items: result?.error ? [] : result.items || [], loading: false, error: result?.error || null };
+    applyGithubMapPlans();
+    syncGithubViewResults();
+    renderGithubViewList();
+  }, GITHUB_SEARCH_DELAY_MS);
+}
+
+/** The search's PRs that are not in your own lists, through the other filters (the words GitHub matched itself). */
+function githubSearchSection(selectedKey) {
+  const search = githubViewState.search;
+  if (!search) return '';
+  const listed = new Set(githubViewItems().map(i => `${i.repo}#${i.number}`));
+  const { q, ...rest } = githubViewFilter();
+  const items = (search.items || []).filter(i => !listed.has(`${i.repo}#${i.number}`) && prMatches(i, rest));
+  const note = search.loading && !search.items ? 'Searching…' : search.error ? search.error : 'No other pull requests match.';
+  return `<div class="ghv-section"><div class="ghv-section-h" title="Every pull request in these repositories that matches the search: title, text, number or author">All pull requests<span class="ghv-count">${search.loading ? '…' : items.length}</span></div>
+    ${items.length ? githubViewRows(items, selectedKey) : `<div class="ghv-empty${search.error ? ' gh-error' : ''}">${escapeHtml(note)}</div>`}</div>`;
 }
 
 /** A review you just submitted: out of Review requested now, and for a while after (see GITHUB_VIEW_REVIEWED_MS). */
@@ -62,12 +101,17 @@ function githubViewItems() {
   return [...(githubViewState.mine || []), ...(githubViewState.review || []), ...(githubViewState.closed || [])];
 }
 
+/** Your lists and the search's other PRs: what the panel can open. */
+function githubViewAllItems() {
+  return [...githubViewItems(), ...(githubViewState.search?.items || [])];
+}
+
 /** Put the lists where the PR panel finds its items (findGithubItem). */
 function syncGithubViewResults() {
   const state = githubTabState(GITHUB_VIEW_PROJECT.id);
   // A PR opened from elsewhere (the Todo tab) stays findable across refreshes.
   const opened = state.results.get('github-opened');
-  state.results = new Map([['github-view', { items: githubViewItems() }]]);
+  state.results = new Map([['github-view', { items: githubViewAllItems() }]]);
   if (opened) state.results.set('github-opened', opened);
 }
 
@@ -148,7 +192,7 @@ async function loadGithubMapPlans() {
 }
 
 function applyGithubMapPlans() {
-  for (const item of githubViewItems()) item.mapPlans = githubViewState.mapPlans?.[`${item.repo}#${item.number}`.toLowerCase()] || [];
+  for (const item of githubViewAllItems()) item.mapPlans = githubViewState.mapPlans?.[`${item.repo}#${item.number}`.toLowerCase()] || [];
 }
 
 function githubViewRow(item, selectedKey) {
@@ -418,6 +462,7 @@ function renderGithubViewList() {
     ${githubQueueSection(selectedKey)}
     ${githubViewSection('Review requested', 'Open pull requests that ask for your review', s.review, selectedKey, 'Nothing waiting for your review.', { foldKey: 'review', open: githubViewFoldOpen('review') })}
     ${githubViewSection('My pull requests', 'Open pull requests you opened', s.mine, selectedKey, 'You have no open pull requests.', { foldKey: 'mine', open: githubViewFoldOpen('mine') })}
+    ${githubSearchSection(selectedKey)}
     ${githubViewSection('Merged or closed', 'The latest pull requests you opened, or whose review was asked of you or done by you, that are merged or closed', s.closed, selectedKey, 'Nothing merged or closed yet.', { foldKey: 'closed', open: githubViewFoldOpen('closed') })}`;
   githubViewContent.scrollTop = scroll;
   githubViewContent.querySelector('#ghv-refresh').onclick = () => loadGithubView();

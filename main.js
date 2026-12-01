@@ -833,6 +833,7 @@ ipcMain.handle('github-pull-request', (_e, t) => githubTracker.asResult(githubTr
 ipcMain.handle('github-pr-summaries', (_e, keys) => githubTracker.asResult(githubTracker.getPrSummaries(Array.isArray(keys) ? keys : [])));
 ipcMain.handle('github-issue', (_e, t) => githubTracker.asResult(githubTracker.getIssue(...ghTarget(t))));
 ipcMain.handle('github-my-prs', () => githubTracker.asResult(githubTracker.getMyPullRequests()));
+ipcMain.handle('github-search-prs', (_e, q, owners) => githubTracker.asResult(githubTracker.searchPullRequests(String(q || ''), Array.isArray(owners) ? owners : [])));
 ipcMain.handle('github-merge-queues', (_e, owners) => githubTracker.asResult(githubTracker.getMergeQueues(owners)));
 ipcMain.handle('github-release-status', (_e, prs, opts) => githubTracker.asResult(githubTracker.getReleaseStatus(Array.isArray(prs) ? prs : [], { force: !!opts?.force })));
 ipcMain.handle('github-pr-files', (_e, t) => githubTracker.asResult(githubTracker.getPullRequestFiles(...ghTarget(t))));

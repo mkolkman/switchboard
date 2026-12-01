@@ -1991,7 +1991,8 @@ function bindGithubPrActions(project, panel, pr) {
           const fresh = state.details.get(`pr:${prKey}`);
           if (fresh?.requested) fresh.requested = fresh.requested.filter(who => who !== pr.me);
         };
-        if (project.isGithubView && typeof noteGithubReviewedByMe === 'function') noteGithubReviewedByMe(prKey);
+        // Only commented: still yours to review, it stays in Review requested.
+        if (event !== 'COMMENT' && project.isGithubView && typeof noteGithubReviewedByMe === 'function') noteGithubReviewedByMe(prKey);
         await loadGithubDetail(project, { quiet: true });
         dropRequest();
         setTimeout(async () => {
