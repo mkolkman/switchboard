@@ -342,7 +342,7 @@ function sessionPlaceHere() {
     if (!sel) return null;
     const key = sel.view !== 'issue' ? sel.view : sel.itemKey;
     return {
-      tab, label: `PR #${String(key).split('#')[1]}`,
+      tab, key: `github|${sel.itemKey}|${sel.view}`, label: `PR #${String(key).split('#')[1]}`,
       restore: () => {
         const ghTab = document.querySelector('.sidebar-tab[data-tab="github"]');
         if (ghTab && activeTab !== 'github') ghTab.click();
@@ -356,15 +356,15 @@ function sessionPlaceHere() {
     const sel = githubTabState(project.id).selection;
     if (sel) {
       const key = sel.view !== 'issue' ? sel.view : sel.itemKey;
-      return { tab, label: `${sel.view !== 'issue' ? 'PR' : 'Issue'} #${String(key).split('#')[1]}`, restore: () => { githubTabState(project.id).selection = { ...sel }; openProjectAt(project, 'plan'); } };
+      return { tab, key: `projects|${project.id}|${sel.itemKey}|${sel.view}`, label: `${sel.view !== 'issue' ? 'PR' : 'Issue'} #${String(key).split('#')[1]}`, restore: () => { githubTabState(project.id).selection = { ...sel }; openProjectAt(project, 'plan'); } };
     }
     const navTab = projectNavigation(project).tab || PROJECT_DEFAULT_TAB;
-    return { tab, label: project.name, restore: () => openProjectAt(project, navTab) };
+    return { tab, key: `projects|${project.id}|${navTab}`, label: project.name, restore: () => openProjectAt(project, navTab) };
   }
   if (tab === 'helpscout' && helpscoutViewState.selectedId) {
     const id = helpscoutViewState.selectedId;
     const number = helpscoutViewState.conversation?.number;
-    return { tab, label: number ? `Ticket #${number}` : 'Ticket', restore: () => openHelpscoutTicket(id) };
+    return { tab, key: `helpscout|${id}`, label: number ? `Ticket #${number}` : 'Ticket', restore: () => openHelpscoutTicket(id) };
   }
   if (tab === 'grafana') {
     const sel = { ...grafanaViewState.selected };
@@ -375,7 +375,7 @@ function sessionPlaceHere() {
       const grafanaTab = document.querySelector('.sidebar-tab[data-tab="grafana"]');
       if (grafanaTab && activeTab !== 'grafana') { grafanaViewState.selected = sel; grafanaTab.click(); } else selectGrafana(sel);
     };
-    return { tab, label: alert ? `Alert: ${alert.title}` : sel.kind === 'logs' ? 'Logs' : observabilityPlaceLabel(sel) || 'Production', restore };
+    return { tab, key: `grafana|${sel.kind}|${sel.id ?? ''}`, label: alert ? `Alert: ${alert.title}` : sel.kind === 'logs' ? 'Logs' : observabilityPlaceLabel(sel) || 'Production', restore };
   }
   return null;
 }
