@@ -102,8 +102,24 @@ if (typeof module !== 'undefined' && module.exports) {
     if (e.button !== 3 && e.button !== 4) return;
     e.preventDefault();
     e.stopPropagation();
+    window.api.logNavInput?.(`${e.button === 3 ? 'back' : 'forward'} by mouse button ${e.button}`);
     navGo(e.button === 3 ? -1 : 1);
   }, true);
+
+  // Cmd+[ and Cmd+] (Ctrl elsewhere), as a browser has them; what Logi Options+
+  // sends for a mouse's back and forward. Not in an editor, where they indent.
+  window.addEventListener('keydown', (e) => {
+    const mod = navigator.platform.startsWith('Mac') ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+    if (!mod || e.shiftKey || e.altKey || (e.code !== 'BracketLeft' && e.code !== 'BracketRight')) return;
+    if (e.target?.closest?.('.cm-editor')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    window.api.logNavInput?.(`${e.code === 'BracketLeft' ? 'back' : 'forward'} by keys`);
+    navGo(e.code === 'BracketLeft' ? -1 : 1);
+  }, true);
+
+  // A swipe or a mouse button that main hears (Electron's swipe and app-command).
+  window.api.onNavStep?.((dir) => navGo(dir < 0 ? -1 : 1));
 
   window.navBack = () => navGo(-1);
   window.navForward = () => navGo(1);

@@ -99,12 +99,12 @@ function detectSessionTransitions(folder) {
     currentFiles = fs.readdirSync(folderPath).filter(f => f.endsWith('.jsonl'));
   } catch { return; }
 
+  detectClears(folder, currentFiles);
+
   for (const [sessionId, session] of [...activeSessions]) {
     // A session whose real id has already been adopted (by the launch matcher,
-    // which claims forks, or by an earlier transition) is not matched to a
-    // fork again; a Claude session can still /clear any number of times.
-    const clearOnly = !!session.realSessionId;
-    if (clearOnly && session.runtime && session.runtime !== 'claude') continue;
+    // which claims forks) must not be transitioned a second time.
+    if (session.realSessionId) continue;
     if (session.exited || session.isPlainTerminal || !session.knownJsonlFiles || session.projectFolder !== folder) {
       if (!session.exited && !session.isPlainTerminal && session.forkFrom) {
         log.info(`[fork-detect] skipped session=${sessionId} forkFrom=${session.forkFrom||'none'} reason=${session.exited ? 'exited' : session.isPlainTerminal ? 'terminal' : !session.knownJsonlFiles ? 'noKnown' : 'folderMismatch('+session.projectFolder+' vs '+folder+')'}`);
@@ -153,17 +153,10 @@ function detectSessionTransitions(folder) {
         log.debug(`[detect] session=${sessionId} checking newFile=${newId} signals=${JSON.stringify({forkedFrom: signals.forkedFrom||null, parentSessionId: signals.parentSessionId||null, slug: signals.slug||null})} forkFrom=none`);
       }
 
-      let matched = false;
-      let kind = null;
+      // A /clear is detectClears' (it may land in another folder than the session's).
+      if (signals.clearedAt) continue;
 
-      // /clear: a new transcript in the same terminal, begun the moment the old one was last written.
-      if (signals.clearedAt && (!session.runtime || session.runtime === 'claude')) {
-        try {
-          const oldMtime = fs.statSync(path.join(folderPath, sessionId + '.jsonl')).mtimeMs;
-          if (Math.abs(signals.clearedAt - oldMtime) < CLEAR_WINDOW_MS) { matched = true; kind = 'clear'; }
-        } catch {}
-      }
-      if (clearOnly && !matched) continue;
+      let matched = false;
 
       // Fork: forkedFrom.sessionId matches this active PTY or the session it was forked from
       if (!matched && (signals.forkedFrom === sessionId || (session.forkFrom && signals.forkedFrom === session.forkFrom))) {
@@ -200,30 +193,8 @@ function detectSessionTransitions(folder) {
       }
 
       if (matched) {
-        log.info(`[session-transition] ${sessionId} → ${newId} (${kind || (signals.forkedFrom || session.forkFrom ? 'fork' : 'plan-accept')})`);
         session.knownJsonlFiles = new Set(currentFiles);
-        session.realSessionId = newId;
-        // Update slug from new session
-        if (signals.slug) session.sessionSlug = signals.slug;
-        activeSessions.delete(sessionId);
-        activeSessions.set(newId, session);
-        // Re-key MCP server to match new session ID
-        rekeyMcpServer(sessionId, newId);
-        if (copySessionAssignment) {
-          // The launch id carries the filing when the session was started from
-          // a project; otherwise a fork inherits the filing of its source.
-          try {
-            const copied = copySessionAssignment(sessionId, newId);
-            if (!copied && session.forkFrom) copySessionAssignment(session.forkFrom, newId);
-          } catch (err) { log.error?.('[session-transition] assignment copy failed', err); }
-        }
-        if (kind === 'clear' && archiveSession) {
-          try { archiveSession(sessionId); } catch (err) { log.error?.('[session-transition] archiving the cleared transcript failed', err); }
-        }
-        const mainWindow = getMainWindow();
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('session-forked', sessionId, newId);
-        }
+        moveSession(session, sessionId, newId, signals.forkedFrom || session.forkFrom ? 'fork' : 'plan-accept', signals);
         break; // Only one transition per session per flush
       }
     }
@@ -235,5 +206,98 @@ function detectSessionTransitions(folder) {
   }
 }
 
+/** Put a running session onto its new transcript: the app, the daemon and the renderer follow. */
+function moveSession(session, sessionId, newId, kind, signals = {}) {
+  log.info(`[session-transition] ${sessionId} → ${newId} (${kind})`);
+  session.realSessionId = newId;
+  // Update slug from new session
+  if (signals.slug) session.sessionSlug = signals.slug;
+  activeSessions.delete(sessionId);
+  activeSessions.set(newId, session);
+  // Re-key MCP server to match new session ID
+  rekeyMcpServer(sessionId, newId);
+  if (copySessionAssignment) {
+    // The launch id carries the filing when the session was started from
+    // a project; otherwise a fork inherits the filing of its source.
+    try {
+      const copied = copySessionAssignment(sessionId, newId);
+      if (!copied && session.forkFrom) copySessionAssignment(session.forkFrom, newId);
+    } catch (err) { log.error?.('[session-transition] assignment copy failed', err); }
+  }
+  if (kind === 'clear' && archiveSession) {
+    try { archiveSession(sessionId); } catch (err) { log.error?.('[session-transition] archiving the cleared transcript failed', err); }
+  }
+  const mainWindow = getMainWindow();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('session-forked', sessionId, newId);
+  }
+}
+
+// --- /clear ---
+// /clear goes on in the same terminal with a new transcript. That one is
+// written in the project folder of where the session is now: after it moved
+// into a worktree, not the folder it started in. So a new transcript that
+// begins with /clear is matched against every running Claude session, by the
+// moment its current transcript was last written.
+
+const clearChecked = new Set(); // transcript paths read already
+const CLEAR_RECENT_MS = 10 * 60 * 1000;
+
+/** The project folder holding a session's current transcript, found once and then remembered. */
+function transcriptFolderOf(session, id) {
+  for (const folder of [session.transcriptFolder, session.projectFolder]) {
+    if (folder && fs.existsSync(path.join(PROJECTS_DIR, folder, `${id}.jsonl`))) return folder;
+  }
+  // After a restart the app knows only the folder the terminal started in.
+  try {
+    for (const folder of fs.readdirSync(PROJECTS_DIR)) {
+      if (fs.existsSync(path.join(PROJECTS_DIR, folder, `${id}.jsonl`))) return folder;
+    }
+  } catch {}
+  return null;
+}
+
+function detectClears(folder, files) {
+  const folderPath = path.join(PROJECTS_DIR, folder);
+  const now = Date.now();
+  for (const file of files) {
+    const key = path.join(folderPath, file);
+    if (clearChecked.has(key)) continue;
+    const newId = path.basename(file, '.jsonl');
+    let mtime;
+    try { mtime = fs.statSync(path.join(folderPath, file)).mtimeMs; } catch { continue; }
+    // Old ones are no news; they are not read at all.
+    if (now - mtime > CLEAR_RECENT_MS) { clearChecked.add(key); continue; }
+    if (activeSessions.has(newId)) { clearChecked.add(key); continue; }
+    const signals = readNewSessionSignals(path.join(folderPath, file));
+    // Nothing said yet: look again on its next write.
+    if (!signals.clearedAt && !signals.forkedFrom && !signals.slug && !signals.planContent && !hasUserTurn(path.join(folderPath, file))) continue;
+    clearChecked.add(key);
+    if (!signals.clearedAt) continue;
+    let best = null;
+    for (const [id, session] of activeSessions) {
+      if (session.exited || session.isPlainTerminal || (session.runtime && session.runtime !== 'claude')) continue;
+      const own = transcriptFolderOf(session, id);
+      if (!own) continue;
+      let oldMtime;
+      try { oldMtime = fs.statSync(path.join(PROJECTS_DIR, own, `${id}.jsonl`)).mtimeMs; } catch { continue; }
+      const gap = Math.abs(signals.clearedAt - oldMtime);
+      if (gap < CLEAR_WINDOW_MS && (!best || gap < best.gap)) best = { id, session, gap };
+    }
+    if (!best) continue;
+    best.session.transcriptFolder = folder;
+    if (folder === best.session.projectFolder && best.session.knownJsonlFiles) best.session.knownJsonlFiles.add(file);
+    moveSession(best.session, best.id, newId, 'clear', signals);
+  }
+  if (clearChecked.size > 5000) clearChecked.clear();
+}
+
+/** Whether a transcript has a user or assistant entry yet. */
+function hasUserTurn(filePath) {
+  try {
+    const head = fs.readFileSync(filePath, 'utf8').slice(0, 524288);
+    return /"type":"(user|assistant)"/.test(head);
+  } catch { return false; }
+}
 
 module.exports = { init, detectSessionTransitions };

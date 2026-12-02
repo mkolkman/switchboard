@@ -70,6 +70,8 @@ contextBridge.exposeInMainWorld('api', {
   getGithubIssue: (target) => ipcRenderer.invoke('github-issue', target),
   getGithubPullRequestFiles: (target) => ipcRenderer.invoke('github-pr-files', target),
   getMyGithubPullRequests: () => ipcRenderer.invoke('github-my-prs'),
+  onNavStep: (callback) => { ipcRenderer.on('nav-step', (_event, dir) => callback(dir)); },
+  logNavInput: (what) => ipcRenderer.send('nav-input', what),
   searchGithubPullRequests: (q, owners) => ipcRenderer.invoke('github-search-prs', q, owners),
   getGithubMergeQueues: (owners) => ipcRenderer.invoke('github-merge-queues', owners),
   setGithubAutoMerge: (target, opts) => ipcRenderer.invoke('github-set-automerge', target, opts),

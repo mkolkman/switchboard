@@ -41,7 +41,7 @@ function setup({ oldWrittenAt, clearedAt, realSessionId = null }) {
 }
 
 test('/clear moves the running session onto its new transcript', () => {
-  const t = Date.parse('2026-12-01T19:52:54.000Z');
+  const t = Date.now() - 5000;
   const { folder, activeSessions, session, sent, archived } = setup({ oldWrittenAt: t, clearedAt: t + 300 });
   transitions.detectSessionTransitions(folder);
   assert.equal(session.realSessionId, NEW);
@@ -51,17 +51,43 @@ test('/clear moves the running session onto its new transcript', () => {
 });
 
 test('a session can /clear again after an earlier transition', () => {
-  const t = Date.parse('2026-12-01T19:52:54.000Z');
+  const t = Date.now() - 5000;
   const { folder, session } = setup({ oldWrittenAt: t, clearedAt: t + 300, realSessionId: OLD });
   transitions.detectSessionTransitions(folder);
   assert.equal(session.realSessionId, NEW);
 });
 
 test('another session\'s /clear in the same folder is left alone', () => {
-  const t = Date.parse('2026-12-01T19:52:54.000Z');
+  const t = Date.now() - 5000;
   const { folder, activeSessions, session } = setup({ oldWrittenAt: t - 3600 * 1000, clearedAt: t });
   transitions.detectSessionTransitions(folder);
   assert.equal(session.realSessionId, null);
   assert.deepEqual([...activeSessions.keys()], [OLD]);
   assert.ok(!activeSessions.has(OTHER));
+});
+
+test('a /clear that lands in another project folder (the session moved into a worktree) is followed', () => {
+  const t = Date.now() - 5000;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-clear-'));
+  fs.mkdirSync(path.join(root, '-repo'));
+  fs.mkdirSync(path.join(root, '-repo-worktree'));
+  const oldFile = path.join(root, '-repo', `${OLD}.jsonl`);
+  fs.writeFileSync(oldFile, '{"type":"user"}\n');
+  fs.utimesSync(oldFile, t / 1000, t / 1000);
+  const session = { projectFolder: '-repo', knownJsonlFiles: new Set([`${OLD}.jsonl`]), realSessionId: null };
+  const activeSessions = new Map([[OLD, session]]);
+  const archived = [];
+  transitions.init({
+    PROJECTS_DIR: root, activeSessions, log: { info() {}, debug() {}, error() {} },
+    getMainWindow: () => null, rekeyMcpServer: () => {}, archiveSession: (id) => archived.push(id),
+  });
+  fs.writeFileSync(path.join(root, '-repo-worktree', `${NEW}.jsonl`), clearedTranscript(NEW, new Date(t + 400).toISOString()));
+  transitions.detectSessionTransitions('-repo-worktree');
+  assert.deepEqual([...activeSessions.keys()], [NEW]);
+  assert.deepEqual(archived, [OLD]);
+  // A second /clear from there is found in the worktree's folder.
+  const NEXT = '44444444-4444-4444-8444-444444444444';
+  fs.writeFileSync(path.join(root, '-repo-worktree', `${NEXT}.jsonl`), clearedTranscript(NEXT, new Date(fs.statSync(path.join(root, '-repo-worktree', `${NEW}.jsonl`)).mtimeMs + 200).toISOString()));
+  transitions.detectSessionTransitions('-repo-worktree');
+  assert.deepEqual([...activeSessions.keys()], [NEXT]);
 });

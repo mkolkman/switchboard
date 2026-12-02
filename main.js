@@ -536,6 +536,22 @@ function createWindow() {
     if (key === 'r' && input.control && input.shift) event.preventDefault();
   });
 
+  // Back and forward (nav-history.js): a swipe between pages on macOS, the
+  // mouse's side buttons on Windows and Linux. The mouse buttons on macOS and
+  // Cmd+[ / Cmd+] reach the page itself.
+  const navStep = (dir, how) => {
+    log.info(`[nav] ${dir < 0 ? 'back' : 'forward'} by ${how}`);
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('nav-step', dir);
+  };
+  mainWindow.on('swipe', (_e, direction) => {
+    if (direction === 'right') navStep(-1, 'swipe');
+    else if (direction === 'left') navStep(1, 'swipe');
+  });
+  mainWindow.on('app-command', (_e, command) => {
+    if (command === 'browser-backward') navStep(-1, 'app-command');
+    else if (command === 'browser-forward') navStep(1, 'app-command');
+  });
+
   // Save window bounds on move/resize (debounced)
   let boundsTimer = null;
   const saveBounds = () => {
@@ -832,6 +848,8 @@ const ghTarget = (t) => [String(t?.owner || ''), String(t?.repo || ''), Number(t
 ipcMain.handle('github-pull-request', (_e, t) => githubTracker.asResult(githubTracker.getPullRequest(...ghTarget(t))));
 ipcMain.handle('github-pr-summaries', (_e, keys) => githubTracker.asResult(githubTracker.getPrSummaries(Array.isArray(keys) ? keys : [])));
 ipcMain.handle('github-issue', (_e, t) => githubTracker.asResult(githubTracker.getIssue(...ghTarget(t))));
+// How a back or forward reached the page, for when a mouse's button does not (nav-history.js).
+ipcMain.on('nav-input', (_e, what) => log.info(`[nav] ${String(what).slice(0, 120)}`));
 ipcMain.handle('github-my-prs', () => githubTracker.asResult(githubTracker.getMyPullRequests()));
 ipcMain.handle('github-search-prs', (_e, q, owners) => githubTracker.asResult(githubTracker.searchPullRequests(String(q || ''), Array.isArray(owners) ? owners : [])));
 ipcMain.handle('github-merge-queues', (_e, owners) => githubTracker.asResult(githubTracker.getMergeQueues(owners)));
