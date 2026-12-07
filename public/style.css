@@ -8643,3 +8643,18 @@ body.kbd-reveal [data-kbd]::after {
 .gh-keys td { padding: 3px 8px 3px 0; }
 .gh-keys td:first-child { text-align: right; white-space: nowrap; }
 .gh-keys h4 { margin: 0 0 6px; font-size: 12px; color: #e4e6ff; }
+
+/* Sessions started without the user (PR auto-fix, scheduled tasks), folded
+   away at the foot of the Sessions list under a hairline, like Archived. */
+.auto-sec { margin: 14px 10px 0; }
+.auto-sec::before { content: ''; display: block; height: 1px; background: rgba(255,255,255,0.06); margin-bottom: 4px; }
+.auto-sec .project-sessions { margin: 0 -10px; }
+.auto-toggle .auto-running { margin-left: auto; font-weight: 600; letter-spacing: 0; text-transform: none; font-size: 10px; color: #6fbf73; }
+.pane-tag--auto {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 600;
+  color: #8fb8ff;
+  background: rgba(100,150,255,0.12);
+}
+.session-meta .pane-tag--auto { font-size: 9px; margin-left: 4px; }

@@ -285,6 +285,9 @@ db.exec(`
   // session row's clock chip; nothing else depends on it.
   if (!cols.has('scheduleId')) db.exec('ALTER TABLE session_meta ADD COLUMN scheduleId TEXT');
   if (!cols.has('scheduledAt')) db.exec('ALTER TABLE session_meta ADD COLUMN scheduledAt TEXT');
+  // What started the session without the user, e.g. 'Auto-fix'. The sidebar
+  // files these under "Automatic" at the bottom.
+  if (!cols.has('autoStart')) db.exec('ALTER TABLE session_meta ADD COLUMN autoStart TEXT');
 }
 {
   // Where a project's sessions start by default (null = the project folder).
@@ -499,6 +502,10 @@ const stmts = {
     ON CONFLICT(sessionId) DO UPDATE SET scheduleId = excluded.scheduleId, scheduledAt = excluded.scheduledAt
   `),
   scheduleLinkRekey: db.prepare('UPDATE session_meta SET scheduleId = ?, scheduledAt = ? WHERE sessionId = ?'),
+  autoStartSet: db.prepare(`
+    INSERT INTO session_meta (sessionId, autoStart) VALUES (?, ?)
+    ON CONFLICT(sessionId) DO UPDATE SET autoStart = excluded.autoStart
+  `),
   scheduleLinkClear: db.prepare('UPDATE session_meta SET scheduleId = NULL, scheduledAt = NULL WHERE scheduleId = ?'),
   // Session ↔ project assignment lives on session_meta so it survives cache
   // rebuilds. name/starred/archived are left untouched by these statements.
@@ -943,8 +950,17 @@ const rekeyScheduleSessionTx = db.transaction((fromId, toId) => {
     stmts.scheduleLinkSet.run(toId, row.scheduleId, row.scheduledAt);
     stmts.scheduleLinkRekey.run(null, null, fromId);
   }
+  if (row?.autoStart) {
+    stmts.autoStartSet.run(toId, row.autoStart);
+    stmts.autoStartSet.run(fromId, null);
+  }
   stmts.scheduleRekeySession.run(toId, fromId);
 });
+
+/** A session started without the user (source names what, e.g. 'Auto-fix'). */
+function recordAutoStart(sessionId, source) {
+  stmts.autoStartSet.run(sessionId, source);
+}
 
 function rekeyScheduleSession(fromId, toId) {
   rekeyScheduleSessionTx(fromId, toId);
@@ -988,7 +1004,7 @@ module.exports = {
   listProjectFolders, listAllProjectFolders, upsertProjectFolder, deleteProjectFolder,
   listSchedules, listSchedulesByProject, getSchedule, insertSchedule, updateSchedule, deleteSchedule,
   getImportedScheduleFiles, importLegacySchedule,
-  recordScheduleRun, rekeyScheduleSession,
+  recordScheduleRun, rekeyScheduleSession, recordAutoStart,
   setSessionAssignment, copySessionAssignment, moveSessionAssignment,
   insertPlanLink, listPlanLinks, rekeyPlanLinks, addSessionLink, listSessionLinks, rekeySessionLinks,
   closeDb,

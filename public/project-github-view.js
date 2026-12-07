@@ -1353,7 +1353,7 @@ async function startConflictSession(project, pr, state) {
   return startPrSession(project, pr, state, { prompt: conflictPrompt(pr), label: 'Resolving conflicts', focus: false });
 }
 
-async function startPrSession(project, pr, state, { prompt, label, focus }) {
+async function startPrSession(project, pr, state, { prompt, label, focus, autoStart }) {
   let clone = await findLocalClone(project, pr.repo);
   if (!clone) {
     if (!confirm(`No local clone of ${pr.repo} found.\n\nPick the folder where it is checked out?`)) return;
@@ -1374,6 +1374,7 @@ async function startPrSession(project, pr, state, { prompt, label, focus }) {
   const options = await resolveDefaultSessionOptions(target);
   options.runtime = 'claude';
   options.initialPrompt = prompt;
+  if (autoStart) options.autoStart = autoStart;
   // The session makes its own worktree under .worktrees/ (see the prompt).
   delete options.worktree;
   delete options.worktreeName;

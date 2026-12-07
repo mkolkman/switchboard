@@ -2577,6 +2577,13 @@ ipcMain.handle('open-terminal', async (_event, sessionId, projectPath, isNew, se
       log.error('[schedule] could not record the run', err);
     }
   }
+  // Started without the user (the PR auto-fix monitor): remembered, so the
+  // sidebar keeps it under "Automatic" after a restart too.
+  if (startFresh && !isPlainTerminal && typeof sessionOptions?.autoStart === 'string') {
+    try { dbModule.recordAutoStart(sessionId, sessionOptions.autoStart.slice(0, 40)); } catch (err) {
+      log.error('[auto-start] could not record', err);
+    }
+  }
   // A resumed project session is a project session too, for the plan watcher.
   if (!isPlainTerminal && !session.projectId) {
     const meta = getMeta(session.realSessionId || sessionId);

@@ -1239,6 +1239,8 @@ async function launchNewSession(project, sessionOptions, { focus = true } = {}) 
     session.scheduleId = options.scheduleId;
     session.scheduledAt = new Date().toISOString();
   }
+  // Started without the user (the PR auto-fix monitor): under "Automatic" from the start.
+  if (options.autoStart) session.autoStart = options.autoStart;
 
   // Track as pending (no .jsonl yet)
   const folder = encodeProjectPath(projectPath);

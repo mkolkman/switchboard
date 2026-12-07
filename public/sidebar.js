@@ -409,11 +409,61 @@ function preserveSidebarDomState(fromEl, toEl) {
   return true;
 }
 
+// Sessions nobody started by hand: the PR auto-fix monitor's and scheduled
+// tasks'. They live in a closed-by-default "Automatic" section at the foot of
+// the list, the way Archived does in a project's session list.
+function isAutoStartedSession(session) {
+  return !!(session.autoStart || session.scheduleId);
+}
+
+const AUTO_SECTION_KEY = 'sidebarAutoSectionOpen';
+const AUTO_SECTION_PATH = 'group:auto';
+
+function autoSectionOpen() {
+  return localStorage.getItem(AUTO_SECTION_KEY) === '1';
+}
+
+/** Splits the auto-started sessions off every folder; the folders keep the rest. */
+function splitAutoStarted(projects) {
+  const auto = [];
+  const rest = projects.map((p) => {
+    if (!p.sessions.some(isAutoStartedSession)) return p;
+    const own = [];
+    for (const s of p.sessions) (isAutoStartedSession(s) ? auto : own).push(s);
+    return { ...p, sessions: own };
+  });
+  return { rest, auto };
+}
+
+/** The "Automatic · N" toggle, and the rows when open. A search or filter shows what it found, open or shut. */
+function buildAutoSection(sessions, resort, newSortedOrder) {
+  const result = processProjectSessions({ projectPath: AUTO_SECTION_PATH, sessions }, resort);
+  if (!result || !result.filtered.length) return null;
+  newSortedOrder.push(result.sortOrderEntry);
+  const open = autoSectionOpen() || searchMatchIds !== null || showStarredOnly || showRunningOnly;
+  const section = document.createElement('div');
+  section.className = 'auto-sec';
+  section.id = 'auto-sessions';
+  const running = result.filtered.filter(s => isSessionRunning(s.sessionId)).length;
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'archived-toggle auto-toggle' + (open ? ' open' : '');
+  toggle.title = 'Sessions started without you: PR auto-fix and scheduled tasks';
+  toggle.innerHTML = `<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg><span>Automatic</span><b>${result.filtered.length}</b>`
+    + (running ? `<span class="auto-running" title="${running} running">${running} running</span>` : '');
+  section.appendChild(toggle);
+  if (open) section.appendChild(buildSessionsList(folderId(AUTO_SECTION_PATH), result.visible, result.older));
+  return section;
+}
+
 function renderProjects(projects, resort) {
   const newSidebar = document.createElement('div');
+  const { rest, auto } = splitAutoStarted(projects);
   const { newSortedOrder, boundProjects } = sidebarGroupMode === 'folder'
-    ? buildFolderGroups(newSidebar, projects, resort)
-    : buildVirtualGroups(newSidebar, projects, resort, sidebarGroupMode);
+    ? buildFolderGroups(newSidebar, rest, resort)
+    : buildVirtualGroups(newSidebar, rest, resort, sidebarGroupMode);
+  const autoSection = auto.length ? buildAutoSection(auto, resort, newSortedOrder) : null;
+  if (autoSection) newSidebar.appendChild(autoSection);
 
   // Re-apply active state
   if (activeSessionId) {
@@ -433,6 +483,11 @@ function renderProjects(projects, resort) {
   sortedOrder = newSortedOrder;
 
   rebindSidebarEvents(boundProjects);
+  const autoToggle = sidebarContent.querySelector('.auto-toggle');
+  if (autoToggle) autoToggle.onclick = () => {
+    localStorage.setItem(AUTO_SECTION_KEY, autoSectionOpen() ? '0' : '1');
+    refreshSidebar();
+  };
 
   // Restore terminal focus after morphdom DOM updates, but not if the user is
   // interacting with an input/textarea (search box, rename input, dialogs, etc.)
@@ -1151,6 +1206,14 @@ function buildSessionItem(session) {
     const chip = document.createElement('span');
     chip.className = 'session-schedule-chip';
     chip.innerHTML = scheduleChipHtml(session, { compact: true });
+    metaEl.appendChild(chip);
+  }
+  // Started by the PR auto-fix monitor (or another automatic starter).
+  if (session.autoStart) {
+    const chip = document.createElement('span');
+    chip.className = 'pane-tag pane-tag--auto';
+    chip.title = `Started automatically by ${session.autoStart}`;
+    chip.textContent = session.autoStart;
     metaEl.appendChild(chip);
   }
   // What it works on, on a line of its own so the footer keeps one shape: a

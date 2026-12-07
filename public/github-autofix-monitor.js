@@ -108,7 +108,7 @@ async function githubAutofixStart({ key, kind, head }) {
   delete githubAutofix.skipped[key];
   const label = kind === 'conflict' ? 'Auto-fixing conflicts' : 'Auto-fixing CI';
   const prompt = kind === 'conflict' ? conflictPrompt(pr) : ciFixPrompt(pr);
-  const sessionId = await startPrSession(GITHUB_VIEW_PROJECT, pr, githubTabState(GITHUB_VIEW_PROJECT.id), { prompt, label, focus: false }).catch(() => null);
+  const sessionId = await startPrSession(GITHUB_VIEW_PROJECT, pr, githubTabState(GITHUB_VIEW_PROJECT.id), { prompt, label, focus: false, autoStart: 'Auto-fix' }).catch(() => null);
   if (!sessionId) return;
   const saved = githubAutofixSaved();
   saved.attempts = recordAutofixAttempt(saved.attempts, key, kind, head);

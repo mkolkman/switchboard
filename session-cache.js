@@ -389,6 +389,8 @@ function buildProjectsFromCache(showArchived) {
       // clock chip with the schedule's name and the time it fired.
       scheduleId: meta?.scheduleId || null,
       scheduledAt: meta?.scheduledAt || null,
+      // Started without the user (the PR auto-fix monitor): what started it.
+      autoStart: meta?.autoStart || null,
     };
     if (!showArchived && s.archived) continue;
     if (!projectMap.has(row.projectPath)) {

@@ -518,6 +518,7 @@ function buildSessionRow(project, session, { className = 'pane-session', hoverPr
   parts.push(`<span class="session-status-dot pane-dot${state === 'running' ? ' running' : ''}${state === 'attention' ? ' needs-attention' : ''}"></span>`);
   // Started by a scheduled task: which one, and when it fired.
   if (session.scheduleId && typeof scheduleChipHtml === 'function') parts.push(scheduleChipHtml(session));
+  if (session.autoStart) parts.push(`<span class="pane-tag pane-tag--auto" title="Started automatically by ${escapeHtml(session.autoStart)}">${escapeHtml(session.autoStart)}</span>`);
   // The CLI mark, same as the status bar: the logo says which CLI, no word needed.
   parts.push(`<span class="pane-cli-icon${session.runtime === 'codex' ? ' is-codex' : ''}${session.type === 'terminal' ? ' is-terminal' : ''}" title="${escapeHtml(cliLabel(session))}">${cliIcon(session, 12)}</span>`);
   // The last message's time, the same as the Sessions tab. A session with no
