@@ -37,11 +37,11 @@ test('renderer scripts without load-time DOM work run their top level cleanly', 
     window: {}, console, localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     sessionStorage: { getItem: () => null, setItem() {} }, document: {},
   });
-  for (const name of ['session-groups.js', 'github-phases.js', 'github-releases.js', 'github-pr-filter.js', 'github-my-review.js', 'github-deps.js', 'project-github-view.js', 'project-github-source.js', 'github-wayfinder.js']) {
+  for (const name of ['session-groups.js', 'github-phases.js', 'github-releases.js', 'github-pr-filter.js', 'github-my-review.js', 'github-deps.js', 'project-github-view.js', 'project-github-source.js', 'github-wayfinder.js', 'github-autofix.js', 'github-autofix-monitor.js']) {
     assert.doesNotThrow(() => vm.runInContext(fs.readFileSync(path.join(dir, name), 'utf8'), ctx, { filename: name }), name);
   }
   // The last top-level bindings of each file were reached.
-  assert.doesNotThrow(() => vm.runInContext('githubMarkedRenderer; MERGE_STATE_TEXT; CLONE_PICKS_KEY; githubPlanUi; githubClones;', ctx));
+  assert.doesNotThrow(() => vm.runInContext('githubMarkedRenderer; MERGE_STATE_TEXT; CLONE_PICKS_KEY; githubPlanUi; githubClones; githubAutofix; AUTOFIX_LIMITS;', ctx));
 });
 
 test('githubPatchRows numbers old and new lines across hunks', () => {

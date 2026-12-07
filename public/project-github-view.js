@@ -1233,6 +1233,30 @@ function conflictPrompt(pr) {
     pr.rebaseFailed ? `5. Remove the \`autorebase:non-rebaseable\` label: \`gh pr edit ${pr.number} --remove-label autorebase:non-rebaseable\`.` : null,
     '',
     'Finish with a short list of the files that conflicted and how you resolved each one. If a conflict needs a product or design decision, stop and ask me instead of guessing.',
+    '',
+    AUTOFIX_LIMITS,
+  ].filter(l => l !== null).join('\n');
+}
+
+// What a session that fixes a PR on its own may not do (the auto-fix monitor
+// starts these without asking; github-autofix-monitor.js).
+const AUTOFIX_LIMITS = 'Never merge this or any PR, never enable auto-merge or add it to the merge queue, and never push to or change any other PR or branch.';
+
+/** A session that makes a PR's failed checks pass again: rerun flaky ones, fix real failures. */
+function ciFixPrompt(pr) {
+  const failed = (pr.checks?.runs || []).filter(r => r.status === 'COMPLETED' && ['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE', 'ACTION_REQUIRED'].includes(r.conclusion)).map(r => r.name);
+  return [
+    `Make the failed checks of pull request ${pr.repo}#${pr.number} (${pr.url}): "${pr.title}" pass again.`,
+    failed.length ? `Failed: ${failed.join(', ')}.` : null,
+    '',
+    'Steps:',
+    `1. \`gh pr checks ${pr.number} -R ${pr.repo}\`, then read each failed run's log: \`gh run view <run id> -R ${pr.repo} --log-failed\`.`,
+    `2. Flaky or infrastructure (a timeout, a runner or network error, nothing to do with this PR's change): rerun it once with \`gh run rerun <run id> -R ${pr.repo} --failed\` and stop there.`,
+    `3. A real failure: ${prWorktreeLine(pr)} Make sure it is at \`origin/${pr.headRef}\`. Fix the cause (not the test, unless the test is what is wrong), run the tests and checks that cover it locally, commit, and push with \`git push origin HEAD:${pr.headRef}\`.`,
+    '',
+    'Finish with what failed, why, and what you did. If the fix needs a product or design decision, stop and say so instead of guessing.',
+    '',
+    AUTOFIX_LIMITS,
   ].filter(l => l !== null).join('\n');
 }
 
@@ -1375,6 +1399,7 @@ async function startPrSession(project, pr, state, { prompt, label, focus }) {
   if (githubTabShown(project)) paintGithubPanel(project);
   // Pick up the stored link for the next restart's list.
   if (!project.isGithubView) loadProjectPlan(project).catch(() => {});
+  return sessionId;
 }
 
 // --- Sessions linked to a PR: status and last message, a link to open it ---
