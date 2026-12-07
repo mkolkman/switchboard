@@ -8340,7 +8340,8 @@ button.gh-srow-line { width: 100%; padding: 0; border: 0; background: none; font
 .gh-review-view { container-type: inline-size; }
 @container (max-width: 1000px) {
   .gh-review-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .gh-review-tree { max-height: 28vh; border-right: none; border-bottom: 1px solid rgba(255,255,255,0.055); padding-bottom: 4px; }
+  .gh-review-side { max-height: 34vh; border-right: none; border-bottom: 1px solid rgba(255,255,255,0.055); }
+  .gh-review-tree { padding-bottom: 4px; }
 }
 /* Beside a walkthrough its session is already there: room for the step's title instead. */
 #main.pr-walk #gh-review-session, #main.pr-walk #gh-review-walkthrough { display: none; }
@@ -8582,3 +8583,55 @@ button.gh-srow-line { width: 100%; padding: 0; border: 0; background: none; font
 .stack-note-dialog textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; font-size: 12.5px; color: #d0d0e8; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); border-radius: 6px; padding: 8px; outline: none; }
 .stack-note-dialog textarea:focus { border-color: rgba(120,130,255,0.5); }
 .stack-note-dialog .new-project-label { margin-top: 10px; display: block; }
+
+/* ---- Keyboard shortcuts as macOS shows them (kbd-hints.js) ---- */
+kbd.kbd {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box;
+  font: 500 10.5px/1 -apple-system, BlinkMacSystemFont, sans-serif; color: #a8a8c0; letter-spacing: 0.02em;
+  background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1); border-bottom-width: 2px; border-radius: 4px;
+}
+.kbd--quiet { opacity: 0.7; margin-left: 4px; }
+/* Held ⌘: each element's shortcut shows over its corner. */
+[data-kbd] { position: relative; }
+body.kbd-reveal [data-kbd]::after {
+  content: attr(data-kbd); position: absolute; top: -7px; right: -6px; z-index: 50; pointer-events: none;
+  padding: 1px 5px; border-radius: 4px; font: 600 10px/14px -apple-system, BlinkMacSystemFont, sans-serif; white-space: nowrap;
+  color: #fff; background: rgba(70,78,200,0.95); box-shadow: 0 1px 4px rgba(0,0,0,0.4);
+}
+
+/* ---- PR review: ranges, commits, your pending review, suggestions ---- */
+.gh-review-side { min-height: 0; display: flex; flex-direction: column; border-right: 1px solid rgba(255,255,255,0.055); background: rgba(0,0,0,0.08); }
+.gh-review-side .gh-review-tree { flex: 1; border-right: none; background: none; }
+.gh-review-ranges { flex: none; max-height: 42%; overflow-y: auto; padding: 6px 6px 6px; border-bottom: 1px solid rgba(255,255,255,0.055); display: flex; flex-direction: column; gap: 1px; }
+.gh-range-row {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 8px; border: 0; border-radius: 6px; background: none;
+  color: #c0c0d4; font: 12px -apple-system, BlinkMacSystemFont, sans-serif; text-align: left; cursor: pointer;
+}
+.gh-range-row:hover { background: rgba(255,255,255,0.05); }
+.gh-range-row.active { background: rgba(120,130,255,0.18); color: #e4e6ff; }
+.gh-range-row--quiet { cursor: default; color: #8a8aa0; }
+.gh-range-row--quiet:hover { background: none; }
+.gh-range-label { flex: 1; min-width: 0; font-weight: 600; }
+.gh-range-note { font-size: 10px; color: #e0b060; }
+.gh-range-h { display: flex; align-items: center; gap: 6px; margin-top: 4px; padding: 4px 6px; border: 0; background: none; color: #9a9ab0; font: 600 11px -apple-system, BlinkMacSystemFont, sans-serif; cursor: pointer; text-align: left; }
+.gh-commit-sha { flex: none; font-size: 10.5px; color: #8992dc; }
+.gh-commit-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gh-commit-new { flex: none; width: 6px; height: 6px; border-radius: 50%; background: #e0b060; }
+.gh-range-chip { font-size: 11.5px; color: #e0c890; background: rgba(224,176,96,0.12); border: 1px solid rgba(224,176,96,0.3); border-radius: 10px; padding: 1px 8px; min-width: 0; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gh-range-hint { margin: 8px 12px 0; font: 11.5px -apple-system, BlinkMacSystemFont, sans-serif; }
+.gh-review-finish { padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,0.06); background: #1c1c24; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+.gh-finish-input { width: 100%; box-sizing: border-box; resize: vertical; font: 12.5px/1.45 -apple-system, BlinkMacSystemFont, sans-serif; padding: 8px; }
+.gh-finish-row { display: flex; align-items: center; gap: 14px; margin-top: 6px; font-size: 12px; color: #c0c0d4; }
+.gh-finish-ev { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.gh-finish-count { display: inline-block; min-width: 14px; margin-left: 4px; padding: 0 4px; border-radius: 7px; background: rgba(255,255,255,0.25); font-size: 10px; line-height: 14px; text-align: center; }
+.gh-thread-pending { border-style: dashed; border-color: rgba(224,176,96,0.45); }
+.gh-thread-pending:hover .gh-comment-acts { opacity: 1; }
+.gh-pending-badge { font-size: 10px; font-weight: 700; color: #e0b060; text-transform: uppercase; letter-spacing: 0.04em; }
+.gh-review-cc--pending { color: #f0d090; background: rgba(224,176,96,0.2); }
+.gh-suggest-acts { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 11.5px; }
+.gh-diff-row--cursor { box-shadow: inset 3px 0 0 #e0b060; }
+.gh-keys { position: absolute; right: 16px; top: 52px; z-index: 20; padding: 12px 14px; border-radius: 10px; background: #22222c; border: 1px solid rgba(255,255,255,0.1); box-shadow: 0 8px 30px rgba(0,0,0,0.45); font: 12px -apple-system, BlinkMacSystemFont, sans-serif; color: #c8c8dc; }
+.gh-keys table { border-collapse: collapse; }
+.gh-keys td { padding: 3px 8px 3px 0; }
+.gh-keys td:first-child { text-align: right; white-space: nowrap; }
+.gh-keys h4 { margin: 0 0 6px; font-size: 12px; color: #e4e6ff; }

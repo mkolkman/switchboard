@@ -855,6 +855,13 @@ ipcMain.handle('github-search-prs', (_e, q, owners) => githubTracker.asResult(gi
 ipcMain.handle('github-merge-queues', (_e, owners) => githubTracker.asResult(githubTracker.getMergeQueues(owners)));
 ipcMain.handle('github-release-status', (_e, prs, opts) => githubTracker.asResult(githubTracker.getReleaseStatus(Array.isArray(prs) ? prs : [], { force: !!opts?.force })));
 ipcMain.handle('github-pr-files', (_e, t) => githubTracker.asResult(githubTracker.getPullRequestFiles(...ghTarget(t))));
+ipcMain.handle('github-pr-commits', (_e, t) => githubTracker.asResult(githubTracker.getPullRequestCommits(...ghTarget(t))));
+ipcMain.handle('github-commit-files', (_e, t, sha) => githubTracker.asResult(githubTracker.getCommitFiles(...ghTarget(t).slice(0, 2), String(sha || ''))));
+ipcMain.handle('github-compare-files', (_e, t, base, head) => githubTracker.asResult(githubTracker.getCompareFiles(...ghTarget(t).slice(0, 2), String(base || ''), String(head || ''))));
+ipcMain.handle('github-submit-review-comments', (_e, t, spec) => githubTracker.asResult(githubTracker.submitReviewWithComments(...ghTarget(t), {
+  event: String(spec?.event || ''), body: String(spec?.body || ''), commitId: String(spec?.commitId || ''), comments: Array.isArray(spec?.comments) ? spec.comments : [],
+})));
+ipcMain.handle('github-apply-suggestion', (_e, t, commentId) => githubTracker.asResult(githubTracker.applySuggestion(...ghTarget(t), Number(commentId))));
 ipcMain.handle('github-review-comments', (_e, t) => githubTracker.asResult(githubTracker.getReviewComments(...ghTarget(t))));
 ipcMain.handle('github-create-review-comment', (_e, t, spec) => githubTracker.asResult(githubTracker.createReviewComment(...ghTarget(t), spec || {})));
 ipcMain.handle('github-reply-review-comment', (_e, t, id, body) => githubTracker.asResult(githubTracker.replyToReviewComment(...ghTarget(t), id, String(body || ''))));

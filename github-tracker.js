@@ -1558,27 +1558,159 @@ function cloneRepo(owner, repo, parentDir) {
  * The files a PR changes, with their patches, for the review view. GitHub
  * leaves `patch` out for binary and very large files; those say so instead.
  */
+/** A file of a PR, commit or comparison as the review view shows it. */
+function shapeChangedFile(f) {
+  return {
+    path: f.filename,
+    oldPath: f.previous_filename || null,
+    status: { removed: 'deleted', renamed: 'renamed', added: 'added', copied: 'added' }[f.status] || 'modified',
+    additions: f.additions || 0,
+    deletions: f.deletions || 0,
+    patch: typeof f.patch === 'string' ? f.patch : null,
+    url: f.blob_url || null,
+  };
+}
+
 async function getPullRequestFiles(owner, repo, number) {
   const files = [];
   // GitHub lists at most 3000 files, 100 per page.
   for (let page = 1; page <= 30; page++) {
     const batch = await rest('GET', `/repos/${owner}/${repo}/pulls/${number}/files?per_page=100&page=${page}`);
-    for (const f of batch) {
-      files.push({
-        path: f.filename,
-        oldPath: f.previous_filename || null,
-        status: { removed: 'deleted', renamed: 'renamed', added: 'added', copied: 'added' }[f.status] || 'modified',
-        additions: f.additions || 0,
-        deletions: f.deletions || 0,
-        patch: typeof f.patch === 'string' ? f.patch : null,
-        url: f.blob_url || null,
-      });
-    }
+    files.push(...batch.map(shapeChangedFile));
     if (batch.length < 100) break;
   }
   // Comments are made against the head commit the files were read at.
   const pr = await rest('GET', `/repos/${owner}/${repo}/pulls/${number}`);
   return { files, headSha: pr?.head?.sha || null };
+}
+
+/**
+ * A PR's commits, oldest first (GitHub lists at most 250), with your last
+ * review (its commit, for "since your review") and the head it was read at.
+ */
+async function getPullRequestCommits(owner, repo, number) {
+  const commits = [];
+  for (let page = 1; page <= 3; page++) {
+    const batch = await rest('GET', `/repos/${owner}/${repo}/pulls/${number}/commits?per_page=100&page=${page}`);
+    for (const c of batch) {
+      commits.push({
+        sha: c.sha,
+        title: String(c.commit?.message || '').split('\n')[0],
+        author: c.author?.login || c.commit?.author?.name || '',
+        at: c.commit?.author?.date || null,
+      });
+    }
+    if (batch.length < 100) break;
+  }
+  const me = await ghLogin();
+  const data = await graphql(`query($owner: String!, $repo: String!, $number: Int!, $me: String) {
+    repository(owner: $owner, name: $repo) { pullRequest(number: $number) {
+      headRefOid author { login }
+      mine: reviews(last: 20, author: $me) { nodes { state body submittedAt commit { oid } } }
+    } }
+  }`, { owner, repo, number, me });
+  const pr = data?.repository?.pullRequest;
+  return { commits, headSha: pr?.headRefOid || null, author: pr?.author?.login || null, me, myReview: latestMyReview(pr?.mine?.nodes) };
+}
+
+/** The files one commit changes, with their patches. */
+async function getCommitFiles(owner, repo, sha) {
+  const files = [];
+  // GitHub pages a commit's files 300 at a time, up to 3000.
+  for (let page = 1; page <= 10; page++) {
+    const c = await rest('GET', `/repos/${owner}/${repo}/commits/${encodeURIComponent(sha)}?per_page=300&page=${page}`);
+    const batch = c?.files || [];
+    files.push(...batch.map(shapeChangedFile));
+    if (batch.length < 300) break;
+  }
+  return { files };
+}
+
+/**
+ * What changed from one commit to another (your review's commit to the
+ * head). `rebased`: the head does not descend from it, so the diff also
+ * holds what the rebase brought in from the base branch.
+ */
+async function getCompareFiles(owner, repo, base, head) {
+  const c = await rest('GET', `/repos/${owner}/${repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`);
+  return { files: (c?.files || []).map(shapeChangedFile), rebased: c?.status !== 'ahead' && c?.status !== 'identical', commits: (c?.commits || []).length };
+}
+
+/**
+ * Your review with all its line comments at once, as GitHub's own "Finish
+ * your review": APPROVE, COMMENT or REQUEST_CHANGES at `commitId`, the commit
+ * the comments were made on. Your own PR only takes COMMENT.
+ */
+async function submitReviewWithComments(owner, repo, number, { event, body = '', commitId, comments = [] } = {}) {
+  if (!REVIEW_EVENTS.includes(event)) throw new Error(`Unknown review: ${event}`);
+  const text = String(body || '').trim();
+  if (event === 'REQUEST_CHANGES' && !text && !comments.length) throw new Error('Say what should change first.');
+  if (event === 'COMMENT' && !text && !comments.length) throw new Error('Write a comment first.');
+  if (!commitId) throw new Error('The commit these comments are on is unknown; refresh and try again.');
+  const payload = {
+    commit_id: commitId,
+    event,
+    comments: comments.map((c) => {
+      const out = { path: c.path, body: String(c.body || '').trim(), line: Number(c.line), side: c.side === 'LEFT' ? 'LEFT' : 'RIGHT' };
+      if (c.startLine && !(Number(c.startLine) === out.line && (c.startSide || out.side) === out.side)) {
+        out.start_line = Number(c.startLine);
+        out.start_side = c.startSide === 'LEFT' ? 'LEFT' : 'RIGHT';
+      }
+      return out;
+    }),
+  };
+  if (text) payload.body = text;
+  await rest('POST', `/repos/${owner}/${repo}/pulls/${number}/reviews`, payload);
+  cache.clear();
+  return { ok: true };
+}
+
+/** The text of a comment's ```suggestion block, or null; an empty block suggests deleting the lines. */
+function suggestionOf(body) {
+  const m = String(body || '').replace(/\r\n/g, '\n').match(/(^|\n)(`{3,}|~{3,})suggestion[^\n]*\n([\s\S]*?)\n?\2[ \t]*(\n|$)/);
+  return m ? m[3] : null;
+}
+
+/**
+ * `text` with lines start..end (1-based, inclusive) replaced by
+ * `replacement`, in the file's own line endings. An empty replacement
+ * removes the lines.
+ */
+function replaceLines(text, start, end, replacement) {
+  const eol = /\r\n/.test(text) ? '\r\n' : '\n';
+  const lines = text.split(/\r?\n/);
+  if (start < 1 || end < start || end > lines.length) throw new Error(`Lines ${start} to ${end} are not in the file.`);
+  const repl = replacement === '' ? [] : replacement.replace(/\r\n/g, '\n').split('\n');
+  lines.splice(start - 1, end - start + 1, ...repl);
+  return lines.join(eol);
+}
+
+/**
+ * Commit a review comment's suggestion to the PR's branch, as GitHub's
+ * "Commit suggestion" does. Only while the comment is on the head commit,
+ * so its line numbers are the file's lines now.
+ */
+async function applySuggestion(owner, repo, number, commentId) {
+  const c = await rest('GET', `/repos/${owner}/${repo}/pulls/comments/${Number(commentId)}`);
+  const suggestion = suggestionOf(c?.body);
+  if (suggestion === null) throw new Error('This comment has no suggestion.');
+  const pr = await rest('GET', `/repos/${owner}/${repo}/pulls/${number}`);
+  if (pr.state !== 'open') throw new Error('The pull request is not open.');
+  if (c.line === null || c.line === undefined || c.commit_id !== pr.head.sha) throw new Error('New commits changed these lines after the suggestion; apply it by hand.');
+  if ((c.side || 'RIGHT') !== 'RIGHT') throw new Error('The suggestion is on removed lines.');
+  const repoFull = pr.head.repo?.full_name || `${owner}/${repo}`;
+  const file = await rest('GET', `/repos/${repoFull}/contents/${c.path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(pr.head.sha)}`);
+  if (file?.encoding !== 'base64') throw new Error('GitHub did not send the file\'s text.');
+  const text = Buffer.from(file.content, 'base64').toString('utf8');
+  const updated = replaceLines(text, Number(c.start_line || c.line), Number(c.line), suggestion);
+  await rest('PUT', `/repos/${repoFull}/contents/${c.path.split('/').map(encodeURIComponent).join('/')}`, {
+    message: `Apply suggestion from @${c.user?.login || 'review'}\n\n${c.html_url}`,
+    content: Buffer.from(updated, 'utf8').toString('base64'),
+    sha: file.sha,
+    branch: pr.head.ref,
+  });
+  cache.clear();
+  return { ok: true };
 }
 
 /** Line comments on a PR, oldest first, for the review view. */
@@ -1592,6 +1724,7 @@ async function getReviewComments(owner, repo, number) {
         id: c.id, inReplyTo: c.in_reply_to_id || null,
         path: c.path, side: c.side || 'RIGHT', line: c.line ?? null, originalLine: c.original_line ?? null,
         startLine: c.start_line ?? null, startSide: c.start_side || null,
+        commitId: c.commit_id || null, // the head while its lines still apply
         body: c.body || '', author: c.user?.login || 'ghost', at: c.created_at, url: c.html_url,
         // GitHub lets you edit and delete your own (this list does not say more).
         ref: c.user?.login && c.user.login === me ? { type: 'review', id: c.id, canEdit: true, canDelete: true } : null,
@@ -2005,7 +2138,7 @@ function asResult(promise) {
 
 module.exports = {
   parseRef, formatRef, linkedIssueRefs, itemStatus, summarize, shapeIssue, getTracker, ITEM_STATUSES,
-  humanReview, isIgnoredReviewer, queueHold, shapeStack, shapeQueueEntry, orderQueues, getMergeQueues, getMyPullRequests, searchPullRequests, stillReviewing, reviewList, getPullRequest, pullRequestForBranch, getRefStates, getPrSummaries, setAutoMerge, getFileContent, getPullRequestFiles, getReviewComments, createReviewComment, replyToReviewComment, addComment, setThreadResolved, getIssue, setMergeQueue, setPrType, submitReview, rerunChecks, checksSummary, planPrTypeLabels, mergePullRequest, closePullRequest, asResult, withoutQueueStatus,
+  humanReview, isIgnoredReviewer, queueHold, shapeStack, shapeQueueEntry, orderQueues, getMergeQueues, getMyPullRequests, searchPullRequests, stillReviewing, reviewList, getPullRequest, pullRequestForBranch, getRefStates, getPrSummaries, setAutoMerge, getFileContent, getPullRequestFiles, getPullRequestCommits, getCommitFiles, getCompareFiles, submitReviewWithComments, applySuggestion, suggestionOf, replaceLines, getReviewComments, createReviewComment, replyToReviewComment, addComment, setThreadResolved, getIssue, setMergeQueue, setPrType, submitReview, rerunChecks, checksSummary, planPrTypeLabels, mergePullRequest, closePullRequest, asResult, withoutQueueStatus,
   phasesFrom, shapeFieldValues, shapeProjectValues, phaseFieldsFor, issueFieldsOf, setIssueField, seedPhaseField, setIssueClosed, renameIssue, createTodo, updatePlan, setIssueMilestone,
   milestonePlanFromTable, seedMilestones, cloneRepo,
   releaseModel, parseReleaseTargets, resolveRelease, getReleaseStatus, markReviewed, graphql,

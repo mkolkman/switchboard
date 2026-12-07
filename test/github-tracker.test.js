@@ -204,3 +204,14 @@ test('checksSummary: the merge queue\'s automerge status is a place in the queue
   assert.deepEqual(checksSummary({ state: 'PENDING', contexts: { nodes: [run('COMPLETED', 'FAILURE'), queue('PENDING')] } }), { checks: 'FAILURE', checksFailed: 1, checksWait: 'Waits for the merge queue' });
   assert.deepEqual(checksSummary({ state: 'PENDING', contexts: { nodes: [queue('PENDING')] } }), { checks: null, checksFailed: 0, checksWait: 'Waits for the merge queue' });
 });
+
+test('a suggestion block is read from a comment, and replaces its lines in the file\'s own line endings', () => {
+  const { suggestionOf, replaceLines } = require('../github-tracker');
+  assert.equal(suggestionOf('Better:\n```suggestion\nconst a = 1;\nconst b = 2;\n```\nthanks'), 'const a = 1;\nconst b = 2;');
+  assert.equal(suggestionOf('```suggestion\n```'), '');
+  assert.equal(suggestionOf('no suggestion here'), null);
+  assert.equal(replaceLines('a\nb\nc\n', 2, 2, 'X\nY'), 'a\nX\nY\nc\n');
+  assert.equal(replaceLines('a\r\nb\r\nc', 1, 2, 'Z'), 'Z\r\nc');
+  assert.equal(replaceLines('a\nb\nc', 2, 3, ''), 'a');
+  assert.throws(() => replaceLines('a', 2, 2, 'x'));
+});
