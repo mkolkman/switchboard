@@ -863,7 +863,8 @@ function updateTerminalArchiveButton() {
   terminalArchiveBtn.style.display = session && !activeTaskView ? '' : 'none';
   if (!session) return;
   const label = session.archived ? 'Unarchive session' : 'Archive session (stops it if running)';
-  terminalArchiveBtn.title = label;
+  terminalArchiveBtn.title = kbdTitle(label, 'mod+e');
+  terminalArchiveBtn.dataset.kbd = kbdLabel('mod+e');
   terminalArchiveBtn.setAttribute('aria-label', session.archived ? 'Unarchive session' : 'Archive session');
   terminalArchiveBtn.classList.toggle('archived', !!session.archived);
 }
@@ -1584,7 +1585,8 @@ initGridObservers();
 {
   const gridToggleBtn = document.createElement('button');
   gridToggleBtn.id = 'grid-toggle-btn';
-  gridToggleBtn.title = `Session overview: all open sessions side by side (${isMac ? '\u2318\u21e7G' : 'Ctrl+Shift+G'})`;
+  gridToggleBtn.title = kbdTitle('Session overview: all open sessions side by side', 'mod+shift+g');
+  gridToggleBtn.dataset.kbd = kbdLabel('mod+shift+g');
   gridToggleBtn.innerHTML = '<svg width="14" height="14" stroke="currentColor" fill="none" stroke-width="2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>';
   gridToggleBtn.addEventListener('click', toggleGridView);
   // Insert next to the resort button
@@ -1594,7 +1596,8 @@ initGridObservers();
   const newSessionBtn = document.createElement('button');
   newSessionBtn.id = 'new-session-btn';
   newSessionBtn.type = 'button';
-  newSessionBtn.title = `New session: a chat, or a session in a repository (${isMac ? '\u2318A' : 'Ctrl+A'})`;
+  newSessionBtn.title = kbdTitle('New session: a chat, or a session in a repository', 'mod+a');
+  newSessionBtn.dataset.kbd = kbdLabel('mod+a');
   newSessionBtn.setAttribute('aria-label', 'New session');
   newSessionBtn.setAttribute('aria-haspopup', 'dialog');
   newSessionBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>';

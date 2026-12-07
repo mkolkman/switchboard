@@ -333,8 +333,8 @@ function showStackNoteDialog(stack, note) {
       <textarea id="stack-note-desc" rows="4" placeholder="Why it is split this way, what lands when">${escapeHtml(note.description || '')}</textarea>
       <div class="add-project-hint">Kept in Switchboard only: GitHub has no title or description for a stack.</div>
       <div class="add-project-actions">
-        <button class="add-project-cancel-btn" type="button">Cancel</button>
-        <button class="add-project-add-btn" type="button">Save</button>
+        <button class="add-project-cancel-btn" type="button" title="${kbdTitle('Cancel', 'esc')}" ${kbdAttrs('esc')}>Cancel</button>
+        <button class="add-project-add-btn" type="button" title="${kbdTitle('Save', 'mod+enter')}" ${kbdAttrs('mod+enter')}>Save</button>
       </div>`;
     overlay.appendChild(dialog);
     document.body.appendChild(overlay);

@@ -2939,7 +2939,7 @@ function askRepoMode(folderPath, info) {
         <div class="np-ask-opt"><button type="button" class="ws-btn np-ask-btn" data-mode="in-place">As it is</button><div class="np-help">Sessions work in the folder, on whatever is checked out.</div></div>
         <div class="np-ask-opt"><button type="button" class="ws-btn np-ask-btn np-ask-btn--wt" data-mode="worktree">New worktree</button><div class="np-help">A worktree under the project on its branch. Your checkout is untouched.</div></div>
       </div>
-      <div class="add-project-actions"><button class="add-project-cancel-btn" type="button">Cancel</button></div>`;
+      <div class="add-project-actions"><button class="add-project-cancel-btn" type="button" title="${kbdTitle('Cancel', 'esc')}" ${kbdAttrs('esc')}>Cancel</button></div>`;
     const done = (value) => { overlay.remove(); document.removeEventListener('keydown', onKey); resolve(value); };
     function onKey(e) { if (e.key === 'Escape') done(null); }
     dialog.querySelectorAll('.np-ask-btn').forEach(btn => { btn.onclick = () => done(btn.dataset.mode); });
@@ -3069,8 +3069,8 @@ function showPromptDialog({ title, label, value = '', placeholder = '', confirm 
       <div class="folder-input-row"><input type="${escapeHtml(type)}" id="ws-prompt-input" autocomplete="off" spellcheck="false" placeholder="${escapeHtml(placeholder)}" value="${escapeHtml(value)}"${min ? ` min="${escapeHtml(min)}"` : ''}></div>
       ${help ? `<div class="add-project-hint" style="margin-top:8px;">${escapeHtml(help)}</div>` : ''}
       <div class="add-project-actions">
-        <button class="add-project-cancel-btn" type="button">Cancel</button>
-        <button class="add-project-add-btn" type="button">${escapeHtml(confirm)}</button>
+        <button class="add-project-cancel-btn" type="button" title="${kbdTitle('Cancel', 'esc')}" ${kbdAttrs('esc')}>Cancel</button>
+        <button class="add-project-add-btn" type="button" title="${escapeHtml(kbdTitle(confirm, 'enter'))}" ${kbdAttrs('enter')}>${escapeHtml(confirm)}</button>
       </div>`;
     overlay.appendChild(dialog);
     document.body.appendChild(overlay);
@@ -3216,7 +3216,7 @@ function confirmStopWork(project, running) {
       <div class="add-project-hint">${escapeHtml(busyNote(running))}</div>
       ${dialogListHtml(runningWorkLines(running))}
       <div class="add-project-actions">
-        <button class="add-project-cancel-btn" type="button">Cancel</button>
+        <button class="add-project-cancel-btn" type="button" title="${kbdTitle('Cancel', 'esc')}" ${kbdAttrs('esc')}>Cancel</button>
         <button class="add-project-add-btn" type="button">Stop all</button>
       </div>`;
     const finish = value => { overlay.remove(); document.removeEventListener('keydown', onKey); resolve(value); };
@@ -3278,7 +3278,7 @@ function confirmMarkDone(project, { running, schedules, worktrees }) {
       <div class="add-project-hint">It moves to the Done list. Reopen it any time.</div>
       ${sections.join('')}
       <div class="add-project-actions">
-        <button class="add-project-cancel-btn" type="button">Cancel</button>
+        <button class="add-project-cancel-btn" type="button" title="${kbdTitle('Cancel', 'esc')}" ${kbdAttrs('esc')}>Cancel</button>
         <button class="add-project-add-btn" type="button">Mark as done</button>
       </div>`;
     const confirmBtn = dialog.querySelector('.add-project-add-btn');

@@ -6,9 +6,9 @@ function createMessageSearch(viewer, body) {
   bar.innerHTML = `
     <input type="text" class="terminal-search-input" placeholder="Find..." aria-label="Find in messages" />
     <span class="terminal-search-count" aria-live="polite"></span>
-    <button class="terminal-search-prev" title="Previous (Shift+Enter)" aria-label="Previous match">&#x25B2;</button>
-    <button class="terminal-search-next" title="Next (Enter)" aria-label="Next match">&#x25BC;</button>
-    <button class="terminal-search-close" title="Close (Escape)" aria-label="Close search">&times;</button>`;
+    <button class="terminal-search-prev" title="${kbdTitle('Previous', 'shift+enter')}" ${kbdAttrs('shift+enter')} aria-label="Previous match">&#x25B2;</button>
+    <button class="terminal-search-next" title="${kbdTitle('Next', 'enter')}" ${kbdAttrs('enter')} aria-label="Next match">&#x25BC;</button>
+    <button class="terminal-search-close" title="${kbdTitle('Close', 'esc')}" ${kbdAttrs('esc')} aria-label="Close search">&times;</button>`;
   viewer.appendChild(bar);
   const input = bar.querySelector('input');
   const count = bar.querySelector('.terminal-search-count');

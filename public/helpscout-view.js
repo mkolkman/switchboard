@@ -1119,11 +1119,11 @@ function showHelpscoutLightbox(convId, images, start) {
     const many = images.length > 1;
     box.innerHTML = `<div class="hsv-lightbox-bar"><span class="hsv-lightbox-name">${escapeHtml(att.name)}</span>
         ${many ? `<span class="gh-muted">${index + 1} / ${images.length}</span>` : ''}<span class="ws-flex"></span>
-        <button type="button" class="ws-ghost" data-lb="close" title="Close (Esc)">${PICONS.x(14)}</button></div>
+        <button type="button" class="ws-ghost" data-lb="close" title="${kbdTitle('Close', 'esc')}" ${kbdAttrs('esc')}>${PICONS.x(14)}</button></div>
       <div class="hsv-lightbox-stage">
-        ${many ? `<button type="button" class="hsv-lightbox-nav hsv-lightbox-nav--prev" data-lb="prev" title="Previous (←)">${PICONS.back(18)}</button>` : ''}
+        ${many ? `<button type="button" class="hsv-lightbox-nav hsv-lightbox-nav--prev" data-lb="prev" title="${kbdTitle('Previous', 'left')}" ${kbdAttrs('left')}>${PICONS.back(18)}</button>` : ''}
         <div class="hsv-lightbox-img"><span class="gh-muted">Loading…</span></div>
-        ${many ? `<button type="button" class="hsv-lightbox-nav hsv-lightbox-nav--next" data-lb="next" title="Next (→)">${PICONS.chevronRight(18)}</button>` : ''}
+        ${many ? `<button type="button" class="hsv-lightbox-nav hsv-lightbox-nav--next" data-lb="next" title="${kbdTitle('Next', 'right')}" ${kbdAttrs('right')}>${PICONS.chevronRight(18)}</button>` : ''}
       </div>`;
     box.querySelectorAll('[data-lb]').forEach(btn => {
       btn.onclick = (e) => { e.stopPropagation(); step(btn.dataset.lb); };

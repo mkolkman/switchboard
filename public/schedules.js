@@ -258,8 +258,8 @@ function showScheduleDialog({ schedule = null, projectId = null, cwd = null, pro
     <div class="new-session-actions">
       ${editing ? '<button type="button" class="sd-delete-btn">Delete</button>' : ''}
       <span class="ws-flex"></span>
-      <button type="button" class="new-session-cancel-btn">Cancel</button>
-      <button type="button" class="new-session-start-btn" disabled>${editing ? 'Save' : 'Create'}</button>
+      <button type="button" class="new-session-cancel-btn" title="${kbdTitle('Cancel', 'esc')}" ${kbdAttrs('esc')}>Cancel</button>
+      <button type="button" class="new-session-start-btn" title="${kbdTitle(editing ? 'Save' : 'Create', 'mod+enter')}" ${kbdAttrs('mod+enter')} disabled>${editing ? 'Save' : 'Create'}</button>
     </div>`;
 
   overlay.appendChild(dialog);

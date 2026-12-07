@@ -1006,7 +1006,7 @@ function githubReviewComposerHtml(pr, state) {
     <textarea class="ws-input gh-composer-input" rows="3" placeholder="Your review: needed to comment or request changes, optional when approving">${escapeHtml(d.draft || '')}</textarea>
     ${d.error ? `<div class="gh-error gh-composer-error">${escapeHtml(d.error)}</div>` : ''}
     <div class="gh-composer-acts"><span class="gh-muted">Markdown · at ${escapeHtml(pr.headOid.slice(0, 7))} · on GitHub right away</span><span class="ws-flex"></span>
-      <button type="button" class="ws-ghost ws-ghost--sm" data-review="cancel">Cancel</button>
+      <button type="button" class="ws-ghost ws-ghost--sm" data-review="cancel" title="${kbdTitle('Cancel', 'esc')}" ${kbdAttrs('esc')}>Cancel</button>
       <button type="button" class="ws-btn ws-btn--sm" data-review="COMMENT" ${sending ? 'disabled' : ''}>${sending && d.event === 'COMMENT' ? 'Sending…' : 'Comment'}</button>
       <button type="button" class="ws-btn ws-btn--sm gh-review-changes" data-review="REQUEST_CHANGES" ${sending ? 'disabled' : ''}>${sending && d.event === 'REQUEST_CHANGES' ? 'Sending…' : 'Request changes'}</button>
       <button type="button" class="ws-btn ws-btn--primary ws-btn--sm" data-review="APPROVE" ${sending ? 'disabled' : ''}>${sending && d.event === 'APPROVE' ? 'Sending…' : 'Approve'}</button></div>
@@ -1661,8 +1661,8 @@ function githubCommentBodyHtml(c) {
   return `<div class="gh-composer gh-comment-editor">
     <textarea class="ws-input gh-edit-input" rows="${Math.min(14, Math.max(3, e.draft.split('\n').length + 1))}">${escapeHtml(e.draft)}</textarea>
     ${e.error ? `<div class="gh-error gh-composer-error">${escapeHtml(e.error)}</div>` : ''}
-    <div class="gh-composer-acts"><span class="gh-muted">Markdown · ⌘↵ to save · saved to GitHub right away</span><span class="ws-flex"></span>
-      <button type="button" class="ws-ghost ws-ghost--sm" data-act="cancel-edit">Cancel</button>
+    <div class="gh-composer-acts"><span class="gh-muted">Markdown · ${kbdHtml('mod+enter')} to save · saved to GitHub right away</span><span class="ws-flex"></span>
+      <button type="button" class="ws-ghost ws-ghost--sm" data-act="cancel-edit" title="${kbdTitle('Cancel', 'esc')}" ${kbdAttrs('esc')}>Cancel</button>
       <button type="button" class="ws-btn ws-btn--primary" data-act="save-edit" ${e.saving ? 'disabled' : ''}>${e.saving ? 'Saving…' : 'Save'}</button></div>
   </div>`;
 }
@@ -1739,8 +1739,8 @@ function githubPanelComposerHtml(state, key, replyTo = null) {
   return `<div class="gh-composer gh-composer--panel" data-reply="${replyTo ?? ''}">
     <textarea class="ws-input gh-composer-input" rows="${replyTo ? 3 : 2}" placeholder="${replyTo ? 'Reply…' : 'Leave a comment…'}">${escapeHtml(c.draft || '')}</textarea>
     ${c.error ? `<div class="gh-error gh-composer-error">${escapeHtml(c.error)}</div>` : ''}
-    <div class="gh-composer-acts"><span class="gh-muted">Markdown · ⌘↵ to post · posted to GitHub right away</span><span class="ws-flex"></span>
-      ${replyTo ? '<button type="button" class="ws-ghost ws-ghost--sm" data-act="cancel-comment">Cancel</button>' : ''}
+    <div class="gh-composer-acts"><span class="gh-muted">Markdown · ${kbdHtml('mod+enter')} to post · posted to GitHub right away</span><span class="ws-flex"></span>
+      ${replyTo ? `<button type="button" class="ws-ghost ws-ghost--sm" data-act="cancel-comment" title="${kbdTitle('Cancel', 'esc')}" ${kbdAttrs('esc')}>Cancel</button>` : ''}
       <button type="button" class="ws-btn ws-btn--primary" data-act="send-comment" ${c.sending ? 'disabled' : ''}>${c.sending ? 'Posting…' : replyTo ? 'Reply' : 'Comment'}</button></div>
   </div>`;
 }

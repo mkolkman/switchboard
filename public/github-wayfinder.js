@@ -118,7 +118,7 @@ function showWayfinderDialog(result, sorted, body) {
       </div>` : `
       <h3>Nothing on the frontier</h3>
       <div class="add-project-hint">${escapeHtml(result.title)} has no open ticket that is unblocked and unclaimed: ${escapeHtml(waiting)}.${claimed.length ? `<br>Claimed: ${claimed.map(wayfinderName).join(', ')}.` : ''}</div>
-      <div class="add-project-actions"><button class="add-project-cancel-btn" type="button">Close</button></div>`;
+      <div class="add-project-actions"><button class="add-project-cancel-btn" type="button" title="${kbdTitle('Close', 'esc')}" ${kbdAttrs('esc')}>Close</button></div>`;
     overlay.appendChild(dialog);
     document.body.appendChild(overlay);
     const finish = (start) => { overlay.remove(); document.removeEventListener('keydown', onKey); resolve(start); };

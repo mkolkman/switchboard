@@ -177,8 +177,8 @@ async function showNewSessionDialog(project, runtime = 'claude') {
     <div class="session-config-fields"></div>
     <div class="session-config-error" role="alert" hidden></div>
     <div class="new-session-actions">
-      <button type="button" class="new-session-cancel-btn">Cancel</button>
-      <button type="button" class="new-session-start-btn">Start</button>
+      <button type="button" class="new-session-cancel-btn" title="${kbdTitle('Cancel', 'esc')}" ${kbdAttrs('esc')}>Cancel</button>
+      <button type="button" class="new-session-start-btn" title="${kbdTitle('Start', 'mod+enter')}" ${kbdAttrs('mod+enter')}>Start</button>
     </div>`;
   const form = SessionConfigForm.mount(dialog.querySelector('.session-config-fields'), { runtime, defaults: effective });
   overlay.appendChild(dialog);
@@ -261,8 +261,8 @@ async function showResumeSessionDialog(session) {
       </div>
     </div>
     <div class="new-session-actions">
-      <button class="new-session-cancel-btn">Cancel</button>
-      <button class="new-session-start-btn">Resume</button>
+      <button class="new-session-cancel-btn" title="${kbdTitle('Cancel', 'esc')}" ${kbdAttrs('esc')}>Cancel</button>
+      <button class="new-session-start-btn" title="${kbdTitle('Resume', 'enter')}" ${kbdAttrs('enter')}>Resume</button>
     </div>
   `;
 
@@ -509,8 +509,8 @@ function showAddProjectDialog() {
     </div>
     <div class="add-project-error" id="add-project-error"></div>
     <div class="add-project-actions">
-      <button class="add-project-cancel-btn">Cancel</button>
-      <button class="add-project-add-btn">Add</button>
+      <button class="add-project-cancel-btn" title="${kbdTitle('Cancel', 'esc')}" ${kbdAttrs('esc')}>Cancel</button>
+      <button class="add-project-add-btn" title="${kbdTitle('Add', 'enter')}" ${kbdAttrs('enter')}>Add</button>
     </div>
   `;
 

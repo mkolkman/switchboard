@@ -353,7 +353,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Quick Session Folder</span>
-            <div class="settings-description">Where ${isMac ? '\u2318N' : 'Ctrl+N'} and N (outside a session) start Claude straight away: a full path.</div>
+            <div class="settings-description">Where ${kbdHtml('mod+n')} and ${kbdHtml('n')} (outside a session) start Claude straight away: a full path.</div>
           </div>
           <div class="settings-field-control">
             <input type="text" class="settings-input" id="sv-quick-session-path" placeholder="/Users/you/Sources" value="${escapeHtml(quickSessionPathValue)}" spellcheck="false">

@@ -155,7 +155,8 @@ function createViewerToolbar(opts = {}) {
   if (opts.gotoLine) {
     gotoLineBtn = document.createElement('button');
     gotoLineBtn.className = 'fp-toolbar-btn fp-icon-btn';
-    gotoLineBtn.title = 'Go to line (Cmd+G)';
+    gotoLineBtn.title = kbdTitle('Go to line', 'mod+g');
+    gotoLineBtn.dataset.kbd = kbdLabel('mod+g');
     gotoLineBtn.innerHTML = GOTO_LINE_ICON;
     controlsEl.appendChild(gotoLineBtn);
   }
