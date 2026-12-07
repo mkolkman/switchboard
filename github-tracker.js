@@ -981,7 +981,7 @@ async function getPullRequest(owner, repo, number) {
         reviews(last: 30) { nodes { author { login } state body submittedAt url } }
         mine: reviews(last: 20, author: $me) { nodes { state body submittedAt commit { oid } } }
         reviewThreads(last: 50) { nodes { id isResolved isOutdated path line comments(first: 20) { nodes { ${COMMENT_FIELDS} } } } }
-        commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts(first: 100) { nodes {
+        commits(last: 1) { nodes { commit { oid committedDate statusCheckRollup { state contexts(first: 100) { nodes {
           __typename
           ... on CheckRun { databaseId name status conclusion detailsUrl isRequired(pullRequestNumber: $number) checkSuite { workflowRun { databaseId } } }
           ... on StatusContext { context state description targetUrl isRequired(pullRequestNumber: $number) }
@@ -1006,6 +1006,7 @@ async function getPullRequest(owner, repo, number) {
     state: pr.state, isDraft: pr.isDraft, merged: pr.merged, mergedAt: pr.mergedAt, mergeSha: pr.mergeCommit?.oid || null,
     body: pr.body || '', author: pr.author?.login || 'ghost', createdAt: pr.createdAt, updatedAt: pr.updatedAt,
     headRef: pr.headRefName, baseRef: pr.baseRefName, headOid: pr.headRefOid,
+    headCommittedAt: commit?.committedDate || null,
     stack: shapeStack(pr.stack, r.nameWithOwner),
     checksWait: queueHold(commit?.statusCheckRollup), // why the queue holds its CI; null when it does not
     myReview: mine.myReview,

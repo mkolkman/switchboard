@@ -1226,7 +1226,7 @@ function conflictPrompt(pr) {
     `Branch \`${pr.headRef}\` conflicts with \`${pr.baseRef}\`.${stacked}`,
     '',
     'Steps:',
-    `1. \`git fetch origin\`. Work in a git worktree for \`${pr.headRef}\` under \`.worktrees/\` in this repository (reuse one if it already exists), so the main checkout is left alone. Make sure it is at \`origin/${pr.headRef}\`.`,
+    `1. ${prOwnWorktreeLine(pr)}`,
     `2. Rebase it onto \`origin/${pr.baseRef}\`. For each conflict, read what both sides meant (this PR's description via \`gh pr view ${pr.number}\`, and the commits on the base that touched the file) and keep the intent of both. Do not drop changes from either side to make a conflict go away.`,
     '3. Run the tests and checks that cover the files you touched, and fix what the rebase broke.',
     `4. Push with \`git push --force-with-lease origin HEAD:${pr.headRef}\`.`,
@@ -1237,6 +1237,11 @@ function conflictPrompt(pr) {
     AUTOFIX_LIMITS,
   ].filter(l => l !== null).join('\n');
 }
+
+// A fix session works in a worktree of its own, detached at the PR's head:
+// the session that opened the PR may still be working in the branch's
+// worktree, and git keeps a branch in one worktree only.
+const prOwnWorktreeLine = (pr) => `\`git fetch origin\`, then make a fresh worktree of your own, detached at the PR's head: \`git worktree add --detach .worktrees/fix-${pr.number}-$(date +%s) origin/${pr.headRef}\`, and work only there. Never use, change or remove another worktree or the main checkout: another session may be working in it. Push from yours with \`HEAD:${pr.headRef}\` as below, and remove it with \`git worktree remove\` when you are done.`;
 
 // What a session that fixes a PR on its own may not do (the auto-fix monitor
 // starts these without asking; github-autofix-monitor.js).
@@ -1252,7 +1257,7 @@ function ciFixPrompt(pr) {
     'Steps:',
     `1. \`gh pr checks ${pr.number} -R ${pr.repo}\`, then read each failed run's log: \`gh run view <run id> -R ${pr.repo} --log-failed\`.`,
     `2. Flaky or infrastructure (a timeout, a runner or network error, nothing to do with this PR's change): rerun it once with \`gh run rerun <run id> -R ${pr.repo} --failed\` and stop there.`,
-    `3. A real failure: ${prWorktreeLine(pr)} Make sure it is at \`origin/${pr.headRef}\`. Fix the cause (not the test, unless the test is what is wrong), run the tests and checks that cover it locally, commit, and push with \`git push origin HEAD:${pr.headRef}\`.`,
+    `3. A real failure: ${prOwnWorktreeLine(pr)} Fix the cause (not the test, unless the test is what is wrong), run the tests and checks that cover it locally, commit, and push with \`git push origin HEAD:${pr.headRef}\`.`,
     '',
     'Finish with what failed, why, and what you did. If the fix needs a product or design decision, stop and say so instead of guessing.',
     '',

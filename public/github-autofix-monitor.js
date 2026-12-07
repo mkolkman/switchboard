@@ -99,6 +99,15 @@ async function githubAutofixStart({ key, kind, head }) {
   if (pr.me && String(pr.author).toLowerCase() !== String(pr.me).toLowerCase()) return;
   if (kind === 'conflict' && pr.mergeable !== 'CONFLICTING' && !pr.rebaseFailed) return;
   if (kind === 'ci' && !(pr.checks?.runs || []).some(r => r.status === 'COMPLETED' && r.conclusion && r.conclusion !== 'SUCCESS' && r.conclusion !== 'NEUTRAL' && r.conclusion !== 'SKIPPED' && r.conclusion !== 'CANCELLED')) return;
+  // Someone is still at it: the session that opened the PR (reviewing it,
+  // fixing what it found, watching CI), or one on its branch. No try is
+  // counted; the next round looks again.
+  const others = await githubAutofixOtherSessions(pr);
+  const wait = autofixWaitReason(pr, { others: others.length });
+  if (wait) {
+    githubAutofix.statuses[key] = { state: 'waiting', kind, text: `Auto-fix waits: ${wait}`, sessionId: others[0] };
+    return;
+  }
   const clone = await findLocalClone(GITHUB_VIEW_PROJECT, pr.repo).catch(() => null);
   if (!clone) {
     githubAutofix.skipped[key] = `no local clone of ${pr.repo}`;
@@ -115,6 +124,33 @@ async function githubAutofixStart({ key, kind, head }) {
   saved.live[key] = { sessionId, kind, head, at: new Date().toISOString() };
   saveGithubAutofix();
   githubAutofix.statuses[key] = { state: 'running', kind, text: label, sessionId };
+}
+
+/**
+ * The running sessions other than auto-fix's own that work on this PR: linked
+ * to it or started from it, that opened it themselves, or whose last work is
+ * on its branch (in a worktree of their own, often).
+ */
+async function githubAutofixOtherSessions(pr) {
+  const own = new Set(Object.values(githubAutofixSaved().live).map(l => l.sessionId));
+  const key = `${pr.repo}#${pr.number}`.toLowerCase();
+  const running = [...activePtyIds].filter(id => !own.has(id));
+  const hits = [];
+  for (const id of running) {
+    const linked = typeof sessionContexts === 'function'
+      && sessionContexts(id).some(c => c.kind === 'pr' && String(c.key).toLowerCase() === key);
+    if (linked) { hits.push(id); continue; }
+    const r = await window.api.getSessionBranchPr(id).catch(() => null);
+    if (!r || r.error) continue;
+    const onIt = String(r.pr?.key || '').toLowerCase() === key
+      || (r.opened || []).some(k => String(k).toLowerCase() === key);
+    if (onIt) hits.push(id);
+  }
+  if (!hits.length && pr.headRef) {
+    const r = await window.api.getSessionsOnBranch(pr.repo, pr.headRef).catch(() => null);
+    for (const id of r?.sessions || []) if (activePtyIds.has(id) && !own.has(id)) hits.push(id);
+  }
+  return hits;
 }
 
 /** The chip on a list row: what auto-fix does or did with this PR; '' when nothing. */

@@ -14,6 +14,10 @@
   // A conflict first: CI on a branch that cannot merge tells little.
   const AUTOFIX_KINDS = ['conflict', 'ci'];
   const BUSY = new Set(['working', 'needs']);
+  // A PR just opened or pushed to is often still in hand: the session that
+  // opened it reviews it, fixes what it finds and watches CI itself.
+  const AUTOFIX_SETTLE_OPENED_MS = 20 * 60 * 1000;
+  const AUTOFIX_SETTLE_PUSHED_MS = 10 * 60 * 1000;
 
   const prOf = (item) => item?.pullRequests?.[0] || null;
   const keyOf = (item) => `${item.repo}#${item.number}`;
@@ -110,7 +114,21 @@
     return { ...attempts, [key]: { ...(attempts[key] || {}), [kind]: { tries: rec.tries + 1, heads: [...rec.heads, head].slice(-10) } } };
   }
 
-  const api = { AUTOFIX_MAX_TRIES, AUTOFIX_MAX_RUNNING, autofixProblems, autofixEligible, planAutofix, recordAutofixAttempt };
+  /**
+   * Why to leave a PR alone for now, or null. `pr` is the PR as read fresh
+   * (createdAt, headCommittedAt); `others` is how many other running sessions
+   * work on it (linked to it, opened it, or on its branch).
+   */
+  function autofixWaitReason(pr, { others = 0, now = Date.now() } = {}) {
+    if (others > 0) return others === 1 ? 'a session works on this PR' : `${others} sessions work on this PR`;
+    const opened = Date.parse(pr?.createdAt || '');
+    if (Number.isFinite(opened) && now - opened < AUTOFIX_SETTLE_OPENED_MS) return 'the PR was just opened';
+    const pushed = Date.parse(pr?.headCommittedAt || '');
+    if (Number.isFinite(pushed) && now - pushed < AUTOFIX_SETTLE_PUSHED_MS) return 'new commits were just pushed';
+    return null;
+  }
+
+  const api = { AUTOFIX_MAX_TRIES, AUTOFIX_SETTLE_OPENED_MS, AUTOFIX_SETTLE_PUSHED_MS, autofixWaitReason, AUTOFIX_MAX_RUNNING, autofixProblems, autofixEligible, planAutofix, recordAutofixAttempt };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else Object.assign(root, api);
 })(typeof window !== 'undefined' ? window : globalThis);

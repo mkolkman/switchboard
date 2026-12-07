@@ -81,3 +81,22 @@ test('one live session per PR, three at once, and skipped or switched off PRs st
   assert.equal(plan.statuses['o/r#1'].text, 'Auto-fix skipped: no local clone of o/r');
   assert.deepEqual(planAutofix({ items: [broken(1)], enabled: false }).start, []);
 });
+
+test('autofixWaitReason: leaves a PR alone while another session works on it', () => {
+  const { autofixWaitReason } = require('../public/github-autofix');
+  const now = Date.parse('2026-12-07T12:00:00Z');
+  const old = '2026-12-07T10:00:00Z';
+  assert.equal(autofixWaitReason({ createdAt: old, headCommittedAt: old }, { others: 1, now }), 'a session works on this PR');
+  assert.equal(autofixWaitReason({ createdAt: old, headCommittedAt: old }, { others: 2, now }), '2 sessions work on this PR');
+});
+
+test('autofixWaitReason: waits after the PR is opened and after a push', () => {
+  const { autofixWaitReason, AUTOFIX_SETTLE_OPENED_MS, AUTOFIX_SETTLE_PUSHED_MS } = require('../public/github-autofix');
+  const now = Date.parse('2026-12-07T12:00:00Z');
+  const ago = (ms) => new Date(now - ms).toISOString();
+  const old = ago(2 * 3600 * 1000);
+  assert.equal(autofixWaitReason({ createdAt: ago(AUTOFIX_SETTLE_OPENED_MS - 1000), headCommittedAt: old }, { now }), 'the PR was just opened');
+  assert.equal(autofixWaitReason({ createdAt: old, headCommittedAt: ago(AUTOFIX_SETTLE_PUSHED_MS - 1000) }, { now }), 'new commits were just pushed');
+  assert.equal(autofixWaitReason({ createdAt: ago(AUTOFIX_SETTLE_OPENED_MS + 1000), headCommittedAt: ago(AUTOFIX_SETTLE_PUSHED_MS + 1000) }, { now }), null);
+  assert.equal(autofixWaitReason({}, { now }), null);
+});
