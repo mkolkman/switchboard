@@ -1877,7 +1877,7 @@ function shapeStack(stack, repo) {
 // (public/github-pr-filter.js), asked separately in batches: in the list
 // searches themselves it makes GitHub time out.
 const PR_LIST_FIELDS = `
-  headRefName labels(first: 10) { nodes { name } }
+  headRefName mergeable labels(first: 10) { nodes { name } }
   ${STACK_REF_FIELDS}
   closingIssuesReferences(first: 5) { nodes {
     number title url issueType { name } labels(first: 10) { nodes { name } }
@@ -1899,6 +1899,7 @@ async function addListDetails(items) {
       const node = data?.[`p${j}`]?.pullRequest;
       if (!node) return;
       item.branch = node.headRefName || '';
+      item.mergeable = node.mergeable || null; // CONFLICTING starts the auto-fix (github-autofix.js)
       item.stackNumber = node.stack?.number || null;
       item.labels = (node.labels?.nodes || []).map(l => l.name);
       item.issues = (node.closingIssuesReferences?.nodes || []).filter(Boolean).map(i => ({

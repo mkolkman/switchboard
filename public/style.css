@@ -8455,6 +8455,14 @@ button.gh-srow-line { width: 100%; padding: 0; border: 0; background: none; font
 .ghv-stack-num, .gh-stack-num { font-family: 'SF Mono', 'Fira Code', Menlo, monospace; font-size: 10px; color: #7f86c8; white-space: nowrap; }
 .ghv-stack-other-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ghv-stack-badge { display: inline-flex; align-items: center; gap: 3px; font: 600 9.5px 'SF Mono', Menlo, monospace; color: #8a92e8; white-space: nowrap; }
+.ghv-autofix { font-size: 10px; padding: 1px 6px; border-radius: 8px; margin-right: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 170px; background: rgba(138, 146, 232, 0.14); color: #a9b0f0; }
+.ghv-autofix[data-autofix-session] { cursor: pointer; }
+.ghv-autofix--running { animation: ghv-autofix-pulse 1.6s ease-in-out infinite; }
+.ghv-autofix--needs { background: rgba(232, 168, 56, 0.18); color: #e8b04a; }
+.ghv-autofix--gaveup, .ghv-autofix--skipped { background: rgba(224, 92, 92, 0.15); color: #e88080; }
+.ghv-autofix-toggle.active { color: #7fd1a0; }
+@keyframes ghv-autofix-pulse { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .ghv-autofix--running { animation: none; } }
 
 .gh-stack-h { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
 .gh-stack-name { font-weight: 600; color: #c4c8f0; }

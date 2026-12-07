@@ -154,6 +154,8 @@ async function loadGithubView({ quiet = false } = {}) {
     applyGithubMapPlans();
     syncGithubViewResults();
     loadGithubMapPlans();
+    // Your PRs as just read: the auto-fix monitor looks at them too (github-autofix-monitor.js).
+    if (!missing.includes('My pull requests')) githubAutofixRun(githubViewState.mine);
   }
   renderGithubViewList();
   // A PR on screen is refreshed with the list.
@@ -205,7 +207,7 @@ function githubViewRow(item, selectedKey) {
       <div class="ghv-row-title">${escapeHtml(item.title)}</div>
       <div class="ghv-row-meta"><span class="ghv-type ghv-type--${type.type}" title="${escapeHtml(`${PR_TYPE_LABELS[type.type]}: ${type.reason}`)}" aria-label="${escapeHtml(PR_TYPE_LABELS[type.type])}">${prTypeIcon(type.type)}</span><span class="ghv-row-ref">${escapeHtml(githubRepoName(item.repo))}</span>
         ${item.author && item.author !== 'ghost' ? `<span class="ghv-row-author">${escapeHtml(item.author)}</span>` : ''}
-        ${stackBadge}<span class="ws-flex"></span>${githubPrChip(pr, key)}</div>
+        ${stackBadge}<span class="ws-flex"></span>${githubAutofixChip(key)}${githubPrChip(pr, key)}</div>
     </div>`;
 }
 
@@ -456,7 +458,7 @@ function renderGithubViewList() {
   githubViewContent.innerHTML = `
     <div class="ghv-head"><span class="ghv-head-title">Pull requests</span><span class="ws-flex"></span>
       <span class="gh-muted">${s.loading ? 'Loading…' : s.fetchedAt ? `Updated ${escapeHtml(formatDate(new Date(s.fetchedAt)))}` : ''}</span>
-      <button type="button" class="ws-ghost ws-ghost--sm" id="ghv-refresh" title="Fetch the lists again">${PICONS.refresh(12)}</button></div>
+      ${githubAutofixToggleHtml()}<button type="button" class="ws-ghost ws-ghost--sm" id="ghv-refresh" title="Fetch the lists again">${PICONS.refresh(12)}</button></div>
     ${githubViewFilterHtml()}
     ${s.error ? `<div class="ghv-empty gh-error">${escapeHtml(s.error)}</div>` : ''}
     ${githubQueueSection(selectedKey)}
@@ -466,6 +468,7 @@ function renderGithubViewList() {
     ${githubViewSection('Merged or closed', 'The latest pull requests you opened, or whose review was asked of you or done by you, that are merged or closed', s.closed, selectedKey, 'Nothing merged or closed yet.', { foldKey: 'closed', open: githubViewFoldOpen('closed') })}`;
   githubViewContent.scrollTop = scroll;
   githubViewContent.querySelector('#ghv-refresh').onclick = () => loadGithubView();
+  bindGithubAutofix(githubViewContent);
   bindGithubViewFilter(typing);
   githubViewContent.querySelectorAll('[data-fold]').forEach(h => {
     h.onclick = () => { toggleGithubViewFold(h.dataset.fold); renderGithubViewList(); };
