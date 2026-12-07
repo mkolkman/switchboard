@@ -35,14 +35,14 @@ test('timeline items become threads: customer, reply, forward, note by Claude, a
   const inbound = shapeThread({
     kind: 'message', id: 1, at: 't1', direction: 'in', is_forward: false, from: { email: 'p@x.de', name: 'Petra' },
     to: ['support@x'], cc: [], text: 'It stops.', sent_by: null,
-    attachments: [{ id: 9, filename: 'a.jpg', mime_type: 'image/jpeg', size: 12, inline: false }, { id: 10, filename: 'logo.png', mime_type: 'image/png', size: 3, inline: true }],
+    attachments: [{ id: 9, filename: 'a.jpg', mime_type: 'image/jpeg', size: 12, inline: false }, { id: 10, filename: 'logo.png', mime_type: 'image/png', size: 3, inline: true }, { id: 11, filename: 'IMG_2678.png', mime_type: 'image/png', size: 213544, inline: true }],
   });
   assert.equal(inbound.type, 'customer');
   assert.equal(inbound.from, 'Petra');
   assert.equal(inbound.byCustomer, true);
   assert.equal(inbound.text, 'It stops.');
-  // Inline images are part of the message, not files to open.
-  assert.deepEqual(inbound.attachments, [{ id: 9, name: 'a.jpg', mimeType: 'image/jpeg', size: 12 }]);
+  // A small inline image is a signature logo and is left out; a pasted screenshot is inline too, and stays.
+  assert.deepEqual(inbound.attachments, [{ id: 9, name: 'a.jpg', mimeType: 'image/jpeg', size: 12 }, { id: 11, name: 'IMG_2678.png', mimeType: 'image/png', size: 213544 }]);
 
   const reply = shapeThread({ kind: 'message', id: 2, at: 't2', direction: 'out', is_forward: false, from: { email: 'support@x', name: 'NOHRD Support' }, to: ['p@x.de'], text: 'Try this.', sent_by: 'Mike Kolkman', attachments: [] });
   assert.equal(reply.type, 'reply');

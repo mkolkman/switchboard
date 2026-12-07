@@ -190,6 +190,13 @@ function describeActivity(a) {
 
 const addresses = (list) => (list || []).map(x => (typeof x === 'string' ? x : x?.email)).filter(Boolean);
 
+// The tab shows a message's text, and its HTML without cid: images, so an
+// inline image is only seen when it is listed. Mail apps also mark pasted
+// screenshots inline (Outlook for iOS does on a forward), so only the small
+// ones are dropped: signature logos and the like.
+const SIGNATURE_IMAGE_MAX_BYTES = 30 * 1024;
+const isSignatureImage = (a) => !!a.inline && (a.size || 0) < SIGNATURE_IMAGE_MAX_BYTES;
+
 /** One timeline item as a Help Scout thread: customer, reply, forward, note or lineitem. */
 function shapeThread(item) {
   if (item.kind === 'note') {
@@ -223,8 +230,7 @@ function shapeThread(item) {
     bcc: addresses(item.bcc),
     // Its own HTML is read when asked for (getMessageHtml); the text is shown first, as on the site.
     hasHtml: !!item.has_html,
-    // Inline images are signature logos and the like, already part of the text.
-    attachments: (item.attachments || []).filter(a => !a.inline).map(a => ({ id: a.id, name: a.filename, mimeType: a.mime_type || '', size: a.size || 0 })),
+    attachments: (item.attachments || []).filter(a => !isSignatureImage(a)).map(a => ({ id: a.id, name: a.filename, mimeType: a.mime_type || '', size: a.size || 0 })),
     action: null,
   };
 }
