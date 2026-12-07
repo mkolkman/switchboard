@@ -1072,18 +1072,12 @@ body { display: flex; flex-direction: column; }
 }
 
 .session-item.cli-busy:not(.needs-attention) .session-summary {
-  background: linear-gradient(110deg, #f0f0ff 44%, #4fc3f7 48%, #ffffff 50%, #4fc3f7 52%, #f0f0ff 56%);
-  background-size: 300% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: shimmer-text 3s linear infinite;
+  /* A still tint, no shimmer: animating background-position repaints the
+     text every frame, which cost ~40% CPU (renderer + GPU) with three busy
+     sessions. The spinning dot already says it is working. */
+  color: #9fdcfa;
 }
 
-@keyframes shimmer-text {
-  0% { background-position: 200% 0; }
-  100% { background-position: -100% 0; }
-}
 
 /* ---- Session info ---- */
 .session-info {
@@ -6990,12 +6984,10 @@ body.fp-resizing webview { pointer-events: none; }
   animation: spin-dot 0.8s linear infinite;
 }
 .pane-session.cli-busy:not(.needs-attention) .pane-title {
-  background: linear-gradient(110deg, #f0f0ff 44%, #4fc3f7 48%, #ffffff 50%, #4fc3f7 52%, #f0f0ff 56%);
-  background-size: 300% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: shimmer-text 3s linear infinite;
+  /* A still tint, no shimmer: animating background-position repaints the
+     text every frame, which cost ~40% CPU (renderer + GPU) with three busy
+     sessions. The spinning dot already says it is working. */
+  color: #9fdcfa;
 }
 .pane-session.response-ready:not(.needs-attention):not(.cli-busy) .pane-dot { display: block; background: #4fc3f7; box-shadow: 0 0 8px rgba(79,195,247,0.7); }
 .pane-session.response-ready:not(.needs-attention):not(.cli-busy) .pane-title { color: #4fc3f7; font-weight: 600; }
