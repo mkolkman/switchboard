@@ -267,7 +267,7 @@ function githubListGroups(project, result) {
   const { by, phases, unphased } = githubPhases(project, result);
   const groups = phases.map(p => ({
     id: 'ph:' + p.title.toLowerCase(), label: p.title, hint: `Phase, from ${phaseSourceLabel(by)}`,
-    items: openFirst(p.items), phase: p, collapsed: p.complete || !p.items.length,
+    items: openFirst(p.items), phase: p, collapsed: p.finished || !p.items.length,
   }));
   if (unphased.length) {
     const counted = unphased.filter(i => i.status !== 'dropped');
@@ -409,7 +409,7 @@ function githubGraphHtml(project, result, refText, prefix, selectedKey, state) {
   let columns;
   const phased = typeof githubPhases === 'function' ? githubPhases(project, result) : null;
   if (phased?.phases.length) {
-    columns = phased.phases.map(p => ({ id: 'ph:' + p.title, label: p.title, keys: p.items.map(depKey), done: p.complete }));
+    columns = phased.phases.map(p => ({ id: 'ph:' + p.title, label: p.title, keys: p.items.map(depKey), done: p.finished }));
     if (phased.unphased.length) columns.push({ id: 'ph:none', label: 'No phase', keys: phased.unphased.map(depKey) });
   } else {
     columns = depthColumns(result.items.map(depKey), edges);

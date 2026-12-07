@@ -11,6 +11,7 @@
   // a "Status"). Field types that can hold a phase; dates and multi-selects cannot.
   const PHASE_FIELD_TYPES = new Set(['single_select', 'text', 'number']);
   const PREFERRED_FIELD = /^(wave|phase)s?$/i;
+  const FINISHED_STATUSES = new Set(['done', 'dropped', 'merged']);
 
   function fieldKey(f) {
     return f.key || String(f.name || '').toLowerCase();
@@ -105,6 +106,9 @@
       p.total = counted.length;
       p.done = counted.filter(i => i.status === 'done').length;
       p.complete = p.total > 0 && p.done === p.total;
+      // Nothing left to do: every issue closed (done or not planned) or its
+      // PR merged while the issue is still open. Such a phase starts folded.
+      p.finished = p.items.length > 0 && p.items.every(i => FINISHED_STATUSES.has(i.status));
     }
     return phases;
   }

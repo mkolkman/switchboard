@@ -215,3 +215,17 @@ test('a suggestion block is read from a comment, and replaces its lines in the f
   assert.equal(replaceLines('a\nb\nc', 2, 3, ''), 'a');
   assert.throws(() => replaceLines('a', 2, 2, 'x'));
 });
+
+test('phasesFrom marks a phase finished when every issue is closed or its PR merged', () => {
+  const item = (title, status) => ({ repo: 'o/a', status, milestone: { title, dueOn: null } });
+  const phases = phasesFrom([
+    item('Wave 1', 'done'), item('Wave 1', 'merged'), item('Wave 1', 'dropped'),
+    item('Wave 2', 'dropped'), item('Wave 2', 'dropped'),
+    item('Wave 3', 'done'), item('Wave 3', 'review'),
+  ]);
+  const by = Object.fromEntries(phases.map(p => [p.title, p]));
+  assert.equal(by['Wave 1'].finished, true, 'done, merged and dropped');
+  assert.equal(by['Wave 1'].complete, false, 'a merged PR on an open issue is not done');
+  assert.equal(by['Wave 2'].finished, true, 'only closed as not planned');
+  assert.equal(by['Wave 3'].finished, false, 'one still in review');
+});
