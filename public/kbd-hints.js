@@ -18,8 +18,19 @@
   };
   const ALIASES = { cmd: 'mod', meta: 'mod', option: 'alt', opt: 'alt', control: 'ctrl' };
 
+  // Elsewhere than a Mac: words, as Windows and Linux write them (Ctrl+Shift+K).
+  const isMac = typeof navigator === 'undefined' || /Mac/i.test(navigator.platform || navigator.userAgent || '');
+  const WORDS = { ctrl: 'Ctrl', alt: 'Alt', shift: 'Shift', mod: 'Ctrl' };
+  const WORD_KEYS = { esc: 'Esc', escape: 'Esc', enter: 'Enter', return: 'Enter' };
+
   /** 'mod+shift+k' → '⇧⌘K'; several combos with ' / ' between them ('j / k'). */
-  function kbdLabel(combo) {
+  function kbdLabel(combo, mac = isMac) {
+    if (!mac) {
+      return String(combo || '').split(/\s*\/\s*/).filter(Boolean).map((one) => one.split('+').map((p) => {
+        const k = ALIASES[p.trim().toLowerCase()] || p.trim().toLowerCase();
+        return WORDS[k] || WORD_KEYS[k] || KEYS[k] || (k.length === 1 ? k.toUpperCase() : k.charAt(0).toUpperCase() + k.slice(1));
+      }).join('+')).join(' / ');
+    }
     return String(combo || '').split(/\s*\/\s*/).filter(Boolean).map((one) => {
       const parts = one.toLowerCase().split('+').map(p => ALIASES[p.trim()] || p.trim());
       const key = parts.filter(p => !MODS.some(([m]) => m === p)).pop() || '';

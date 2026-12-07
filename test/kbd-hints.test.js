@@ -17,3 +17,8 @@ test('a tooltip ends in its shortcut, and a badge escapes its text', () => {
   assert.equal(kbdTitle('No key', null), 'No key');
   assert.equal(kbdHtml('<'), '<kbd class="kbd">&lt;</kbd>');
 });
+
+test('elsewhere than a Mac the same combo reads in words', () => {
+  assert.equal(kbdLabel('mod+shift+k', false), 'Ctrl+Shift+K');
+  assert.equal(kbdLabel('esc', false), 'Esc');
+});
