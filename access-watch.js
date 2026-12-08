@@ -58,6 +58,23 @@ const REASON_RETRIES_MS = [0, 400, 1000, 2000];
 // A ! command reaches the transcript only once it has finished, so while its
 // dialog waits there is nothing to find: no running tool call means that.
 const NO_TOOL_REASON = { tool: 'bash', why: "No tool call of Claude's is running: probably a ! command typed in the session.", detail: '' };
+// Commands Claude Code runs on its own, not for a tool call or a ! command:
+// named for what they are, without looking in the transcript.
+const KNOWN_COMMANDS = [
+  {
+    // Before it clones or updates a plugin marketplace from GitHub, Claude
+    // Code tries SSH to pick between an SSH and an HTTPS remote.
+    match: (c) => /^ssh\s/.test(c) && /\s-T(\s|$)/.test(c) && /BatchMode=yes/.test(c) && /ConnectTimeout=\d+/.test(c) && /\sgit@github\.com\s*$/.test(c),
+    reason: { tool: 'claude', why: 'Claude Code checks whether SSH to GitHub works before it updates your plugin marketplaces. Nothing in this session asked for it.', detail: '' },
+  },
+];
+
+/** The reason for a command Claude Code runs on its own, or null. */
+function knownCommandReason(command) {
+  const text = String(command || '').trim();
+  const known = KNOWN_COMMANDS.find(k => k.match(text));
+  return known ? known.reason : null;
+}
 const HISTORY_LIMIT = 20;
 
 /** A tccd line saying it shows a dialog: { msgId, subject, service, pid }, or null. */
@@ -408,7 +425,14 @@ class AccessWatch {
     this.history.push(entry);
     if (this.history.length > 200) this.history.splice(0, this.history.length - 200);
     this.send('access-request', entry);
-    if (answered || !request.sessionId || !this.explain) return;
+    if (answered) return;
+    const known = knownCommandReason(request.command);
+    if (known) {
+      entry.reason = known;
+      this.send('access-reason', { id: entry.id, reason: known });
+      return;
+    }
+    if (!request.sessionId || !this.explain) return;
     for (const wait of REASON_RETRIES_MS) {
       if (wait) await new Promise(r => setTimeout(r, wait));
       try { entry.reason = await this.explain(request.sessionId); } catch (err) { this.log.warn?.(`[access] why: ${err.message}`); return; }
@@ -457,4 +481,4 @@ function pgrep(name) {
   });
 }
 
-module.exports = { AccessWatch, runningToolReason, shortText, parsePrompting, parseResult, parsePs, traceProcess, safeCommand, safeOpCommand, containerOf, describeService, SERVICE_LABELS };
+module.exports = { AccessWatch, knownCommandReason, runningToolReason, shortText, parsePrompting, parseResult, parsePs, traceProcess, safeCommand, safeOpCommand, containerOf, describeService, SERVICE_LABELS };

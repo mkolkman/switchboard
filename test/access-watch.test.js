@@ -221,3 +221,22 @@ test('AccessWatch pollOps: an op run is done once it starts its command, though 
   await watch.pollOps();
   assert.equal(sent.length, 2);
 });
+
+test('knownCommandReason: names the SSH check Claude Code runs before updating plugin marketplaces', () => {
+  const { knownCommandReason } = require('../access-watch');
+  const probe = 'ssh -T -o BatchMode=yes -o ConnectTimeout=2 -o StrictHostKeyChecking=yes git@github.com';
+  assert.match(knownCommandReason(probe).why, /plugin marketplaces/);
+  assert.equal(knownCommandReason("ssh -o SendEnv=GIT_PROTOCOL git@github.com git-upload-pack 'MoveLab-Studio/x.git'"), null, 'a git fetch is not it');
+  assert.equal(knownCommandReason('ssh -T git@github.com'), null, 'typed by hand');
+  assert.equal(knownCommandReason(''), null);
+});
+
+test('AccessWatch: the marketplace SSH check gets its reason without reading the transcript', async () => {
+  const sent = [];
+  let asked = 0;
+  const watch = new AccessWatch({ bundleId: 'x', log: {}, send: (channel, payload) => sent.push([channel, payload]), explain: async () => { asked++; return null; } });
+  await watch.add({ id: 'ssh:5', kind: 'ssh', what: 'x', sessionId: 's1', command: 'ssh -T -o BatchMode=yes -o ConnectTimeout=2 -o StrictHostKeyChecking=yes git@github.com', pid: 5 });
+  assert.equal(asked, 0);
+  assert.equal(sent[1][0], 'access-reason');
+  assert.match(sent[1][1].reason.why, /Claude Code checks whether SSH to GitHub works/);
+});
