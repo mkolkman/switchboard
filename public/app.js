@@ -102,7 +102,7 @@ let activePtyIds = new Set();
 let sortedOrder = []; // [{ projectPath, itemIds: [itemId, ...] }, ...] — single source of truth for sidebar order
 // Only Sessions and Projects are remembered: the others (Plans, Agent Files,
 // Stats) are places you visit, not places you work from.
-const REMEMBERED_TABS = ['sessions', 'chat', 'projects', 'github', 'todo', 'helpscout', 'grafana'];
+const REMEMBERED_TABS = ['sessions', 'projects', 'github', 'todo', 'helpscout', 'grafana'];
 const LAST_TAB_KEY = 'lastTab';
 function rememberedTab() {
   try {
@@ -604,18 +604,13 @@ const menuIcon = (svg) => svg.replace(/width="18" height="18"/, 'width="14" heig
 // Which tabs the bar shows, in what order (the global setting sidebarTabs,
 // edited in Global settings); the others are in the ••• menu in that order.
 const SIDEBAR_TABS_KEY = 'sidebarTabs';
-const SIDEBAR_TAB_IDS = ['todo', 'sessions', 'chat', 'projects', 'github', 'grafana', 'helpscout', 'plans', 'memory', 'stats'];
+const SIDEBAR_TAB_IDS = ['todo', 'sessions', 'projects', 'github', 'grafana', 'helpscout', 'plans', 'memory', 'stats'];
 let sidebarTabLayout = { order: [...SIDEBAR_TAB_IDS], shown: ['sessions'] };
 
 /** Every known tab once, in the saved order, new ones at the end; Sessions only by default. */
 function normalizeSidebarTabs(saved) {
   const order = (Array.isArray(saved?.order) ? saved.order : []).filter(id => SIDEBAR_TAB_IDS.includes(id));
   const shown = Array.isArray(saved?.shown) ? saved.shown.filter(id => SIDEBAR_TAB_IDS.includes(id)) : ['sessions'];
-  // Chat arrived later: a layout saved before it shows it in the bar, after Sessions.
-  if (order.length && !order.includes('chat')) {
-    order.splice(order.includes('sessions') ? order.indexOf('sessions') + 1 : order.length, 0, 'chat');
-    if (!shown.includes('chat')) shown.push('chat');
-  }
   for (const id of SIDEBAR_TAB_IDS) if (!order.includes(id)) order.push(id);
   return { order: [...new Set(order)], shown };
 }
@@ -1411,7 +1406,6 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     if (activeTab === 'projects' && typeof leaveProjectViews === 'function') leaveProjectViews();
     if (activeTab === 'github' && typeof hideGithubView === 'function') hideGithubView();
     if (activeTab === 'todo' && typeof hideTodoView === 'function') hideTodoView();
-    if (activeTab === 'chat' && typeof hideChatView === 'function') hideChatView();
     if (activeTab === 'helpscout' && typeof hideHelpscoutView === 'function') hideHelpscoutView();
     if (activeTab === 'grafana' && typeof hideGrafanaView === 'function') hideGrafanaView();
     activeTab = tabName;
@@ -1433,7 +1427,6 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     memoryContent.style.display = 'none';
     document.getElementById('github-content').style.display = 'none';
     document.getElementById('todo-content').style.display = 'none';
-    document.getElementById('chat-content').style.display = 'none';
     document.getElementById('helpscout-content').style.display = 'none';
     document.getElementById('grafana-content').style.display = 'none';
     sessionFilters.style.display = 'none';
@@ -1485,9 +1478,6 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     } else if (tabName === 'github') {
       document.getElementById('github-content').style.display = '';
       showGithubView();
-    } else if (tabName === 'chat') {
-      document.getElementById('chat-content').style.display = '';
-      showChatView();
     } else if (tabName === 'todo') {
       document.getElementById('todo-content').style.display = '';
       showTodoView();
@@ -1652,6 +1642,12 @@ initGridObservers();
       toggleGridView();
       return;
     }
+    // Cmd/Ctrl+Shift+C → terminal or chat view of the session (chat-view.js)
+    if (e.code === 'KeyC' && mod && e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      toggleSessionViewMode();
+      return;
+    }
     // Cmd+A picker, Cmd+E archive, Cmd+N or N quick session
     if (handleSessionShortcut(e)) return;
     // Session navigation: Cmd+Shift+[/], Cmd+Arrow, only while a session is on screen or in
@@ -1739,7 +1735,7 @@ loadProjects().then(async () => {
     const session = sessionMap.get(activeSessionId);
     // The GitHub, Todo and Help Scout tabs have no terminal in view: the
     // session comes back in the background instead of covering it.
-    const focus = !['github', 'todo', 'chat', 'helpscout', 'grafana'].includes(activeTab);
+    const focus = !['github', 'todo', 'helpscout', 'grafana'].includes(activeTab);
     if (session?.archived) {
       setActiveSession(null);
     } else if (session) {

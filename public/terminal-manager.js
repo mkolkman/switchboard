@@ -175,6 +175,12 @@ function setupTerminalKeyBindings(terminal, container, getSessionId, { onFind } 
       return false;
     }
 
+    // Cmd/Ctrl+Shift+C → terminal or chat view (chat-view.js)
+    if (e.code === 'KeyC' && (isMac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey) {
+      if (e.type === 'keydown') { e._handled = true; toggleSessionViewMode(); }
+      return false;
+    }
+
     // Cmd+A picker, Cmd+E archive, Cmd+N quick session (sidebar-keyboard.js).
     if (e.type === 'keydown' && typeof handleSessionShortcut === 'function' && handleSessionShortcut(e)) {
       e._handled = true;
@@ -787,6 +793,8 @@ function showSession(sessionId) {
   if (typeof renderSessionContextHeader === 'function') renderSessionContextHeader();
   // A walkthrough step it sent while out of sight opens beside it now (session-context.js).
   if (typeof applyPendingPrStep === 'function') applyPendingPrStep(sessionId);
+  // Terminal or chat, as the switch in the header says (chat-view.js).
+  if (typeof syncSessionChatView === 'function') syncSessionChatView();
 }
 
 function setupDragAndDrop(container, getSessionId) {

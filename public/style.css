@@ -80,7 +80,7 @@ body { display: flex; flex-direction: column; }
 .platform-darwin:not(.fullscreen):has(#sidebar.collapsed) :is(#project-viewer .ws-header, #project-strip) {
   padding-left: 62px;
 }
-.platform-darwin:not(.fullscreen):has(#sidebar.collapsed) :is(#github-viewer, #todo-viewer, #chat-viewer, #helpscout-viewer, #grafana-viewer, #memory-viewer) {
+.platform-darwin:not(.fullscreen):has(#sidebar.collapsed) :is(#github-viewer, #todo-viewer, #helpscout-viewer, #grafana-viewer, #memory-viewer) {
   padding-left: 48px;
 }
 
@@ -8651,29 +8651,12 @@ body.kbd-reveal [data-kbd]::after {
 }
 .session-meta .pane-tag--auto { font-size: 9px; margin-left: 4px; }
 
-/* --- Chat tab: sessions as conversations, with threads --- */
-#chat-content { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 8px 12px; }
-.chat-filter { margin: 2px 2px 8px; padding: 6px 9px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.07); background: rgba(255,255,255,0.03); color: #d0d0e4; font-size: 12px; outline: none; }
-.chat-filter:focus { border-color: rgba(120,170,255,0.35); }
-.chat-rows { flex: 1; min-height: 0; overflow-y: auto; }
-.chat-rows::-webkit-scrollbar, .chat-body::-webkit-scrollbar { width: 5px; }
-.chat-rows::-webkit-scrollbar-thumb, .chat-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.06); border-radius: 3px; }
-.chat-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 7px; cursor: pointer; }
-.chat-row:hover { background: rgba(255,255,255,0.035); }
-.chat-row.selected { background: rgba(120,170,255,0.12); }
-.chat-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.chat-row-title { font-size: 12.5px; color: #d0d0e4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-row-sub { font-size: 10.5px; color: #6a6a80; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-row-time { font-size: 10.5px; color: #55556a; flex-shrink: 0; }
-.chat-row-archive { display: none; flex-shrink: 0; padding: 3px; border: 0; border-radius: 5px; background: none; color: #7a7a92; cursor: pointer; }
-.chat-row:hover .chat-row-archive { display: inline-flex; }
-.chat-row:hover .chat-row-time { display: none; }
-.chat-row-archive:hover { color: #e0e0f0; background: rgba(255,255,255,0.06); }
-.chat-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: transparent; border: 1px solid #44445a; }
-.chat-dot.live { background: #4caf7a; border-color: #4caf7a; }
-.chat-dot.busy { background: #9fdcfa; border-color: #9fdcfa; }
+/* --- Chat view of a session (Terminal/Chat switch in the session header) --- */
+#session-chat { flex: 1; min-height: 0; display: flex; background: #111118; position: relative; }
+#terminal-area.chat-mode #terminals, #terminal-area.chat-mode #terminal-split { display: none !important; }
+#terminal-view-mode-btn { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border: 1px solid rgba(255,255,255,0.08); border-radius: 6px; background: rgba(255,255,255,0.03); color: #b8b8d0; font-size: 11.5px; cursor: pointer; }
+#terminal-view-mode-btn:hover { color: #e0e0f0; background: rgba(255,255,255,0.06); }
 
-#chat-viewer { position: absolute; inset: 0; display: flex; background: #111118; min-height: 0; }
 .chat-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .chat-pane--main { flex: 1; }
 .chat-pane--thread { width: 40%; min-width: 320px; max-width: 560px; border-left: 1px solid rgba(255,255,255,0.06); background: #13131b; }
@@ -8734,7 +8717,3 @@ body.kbd-reveal [data-kbd]::after {
 .chat-send { border: 0; border-radius: 7px; padding: 5px 12px; background: #3a5fc8; color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
 .chat-send:hover { background: #4a6fd8; }
 .chat-error { position: absolute; left: 50%; bottom: 80px; transform: translateX(-50%); padding: 8px 14px; border-radius: 8px; background: #5a2328; color: #ffd0d4; font-size: 12px; }
-.chat-draft { padding: 20px 16px; }
-.chat-draft-label { display: block; margin-bottom: 6px; font-size: 11px; font-weight: 600; color: #8a8aa2; }
-.chat-draft-row { display: flex; gap: 8px; align-items: center; }
-.chat-draft-folder { flex: 1; min-width: 0; max-width: 640px; padding: 6px 8px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.09); background: #1a1a24; color: #d0d0e4; font-size: 12.5px; }

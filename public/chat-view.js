@@ -1,50 +1,125 @@
-// --- Chat tab: sessions as conversations, with threads ---
-// The sidebar lists the sessions as conversations; the main area shows one as
-// a chat (chat-model.js turns the transcript into messages). Typing sends the
-// message to the session's terminal, resuming it first when it is not
-// running. A thread branches off one of Claude's replies: a session of its own
-// that starts from the conversation up to that reply (main: chat-thread.js),
-// shown in a pane on the right like a Slack thread.
-// Depends on: app.js (activeTab, cachedProjects, activePtyIds, sessionBusyState,
-// openSessions, openSession, pollActiveSessions), projects-view.js
-// (sessionTitle, PICONS), session-groups.js (folderBaseName), session-context.js
-// (openSessionInSessionsTab), dialogs.js (resolveDefaultSessionOptions),
-// jsonl-viewer.js (renderJsonlText), plans-memory-view.js (hideAllViewers),
-// utils.js (escapeHtml, formatDate), chat-model.js.
+// --- Chat view: a session shown as a conversation, with threads ---
+// One of the two ways the Sessions tab shows a session: the terminal, or this
+// chat (the Terminal/Chat switch in the session header; one choice for every
+// session, remembered). chat-model.js turns the transcript into messages.
+// Typing sends the message to the session's terminal, resuming it first when
+// it is not running. A thread branches off one of Claude's replies: a session
+// of its own that starts from the conversation up to that reply (main:
+// chat-thread.js), shown in a pane on the right like a Slack thread. Opening a
+// thread's session shows its parent with the thread open.
+// Depends on: app.js (cachedAllProjects, activePtyIds, sessionBusyState,
+// openSessions, openSession, pollActiveSessions, activeSessionId, sessionMap,
+// gridViewActive, terminalArea), terminal-manager.js (showSession,
+// fitAndScroll), projects-view.js (sessionTitle, PICONS, toggleArchiveSession),
+// dialogs.js (resolveDefaultSessionOptions), jsonl-viewer.js (renderJsonlText),
+// utils.js (escapeHtml, formatDate), kbd-hints.js (kbdTitle, kbdAttrs),
+// chat-model.js.
 
-const chatContent = document.getElementById('chat-content');
-const chatViewer = document.getElementById('chat-viewer');
+const sessionChatEl = document.getElementById('session-chat');
 const CHAT_REFRESH_MS = 1500;
-const CHAT_LIST_LIMIT = 150;
-const CHAT_SELECTED_KEY = 'chatSelectedSession';
+const SESSION_VIEW_KEY = 'sessionViewMode';
 
 const chatState = {
-  selectedId: (() => { try { return localStorage.getItem(CHAT_SELECTED_KEY); } catch { return null; } })(),
-  filter: '',
-  transcripts: new Map(), // sessionId → { stamp, entries, messages }
-  thread: null,           // { parentId, anchor, sessionId|null }
-  draft: null,            // { projectPath }: a new conversation not started yet
-  sending: new Set(),     // sessionIds with a message on its way
+  mode: (() => { try { return localStorage.getItem(SESSION_VIEW_KEY) === 'chat' ? 'chat' : 'terminal'; } catch { return 'terminal'; } })(),
+  selectedId: null,        // the conversation on screen (a thread's parent when a thread is opened)
+  transcripts: new Map(),  // sessionId → { stamp, entries, messages, error }
+  thread: null,            // { parentId, anchor, sessionId|null }
+  sending: new Set(),      // sessionIds with a message on its way
   timer: null,
-  listTimer: null,
 };
 
 const chatAttr = (v) => escapeHtml(String(v ?? '')).replace(/"/g, '&quot;');
 
 function chatAllSessions() {
   const out = [];
-  for (const p of (typeof cachedProjects !== 'undefined' ? cachedProjects : [])) {
-    for (const s of p.sessions || []) if (s.type !== 'terminal') out.push(s);
-  }
+  const lists = typeof cachedAllProjects !== 'undefined' ? cachedAllProjects : [];
+  for (const p of lists) for (const s of p.sessions || []) if (s.type !== 'terminal') out.push(s);
   return out;
 }
 
 function chatSession(id) {
-  return id ? chatAllSessions().find(s => s.sessionId === id) || null : null;
+  if (!id) return null;
+  return (typeof sessionMap !== 'undefined' && sessionMap.get(id)) || chatAllSessions().find(s => s.sessionId === id) || null;
 }
 
 const chatIsRunning = (id) => typeof activePtyIds !== 'undefined' && activePtyIds.has(id);
 const chatIsBusy = (id) => typeof sessionBusyState !== 'undefined' && sessionBusyState.get(id) === true;
+
+/** Plain terminals have no conversation; they always show as a terminal. */
+const chatCanShow = (session) => !!session && session.type !== 'terminal';
+
+// --- The Terminal/Chat switch ---
+
+function isChatMode() {
+  return chatState.mode === 'chat';
+}
+
+function setSessionViewMode(mode) {
+  chatState.mode = mode === 'chat' ? 'chat' : 'terminal';
+  try { localStorage.setItem(SESSION_VIEW_KEY, chatState.mode); } catch {}
+  syncSessionChatView();
+  if (chatState.mode === 'terminal' && activeSessionId && openSessions.has(activeSessionId)) {
+    const entry = openSessions.get(activeSessionId);
+    fitAndScroll(entry);
+    entry.terminal.focus();
+  }
+}
+
+function toggleSessionViewMode() {
+  setSessionViewMode(isChatMode() ? 'terminal' : 'chat');
+}
+
+function paintViewModeButton() {
+  const btn = document.getElementById('terminal-view-mode-btn');
+  if (!btn) return;
+  const chat = isChatMode();
+  btn.innerHTML = chat ? `${PICONS.terminal(12)}<span>Terminal</span>` : `${PICONS.messages(12)}<span>Chat</span>`;
+  btn.title = kbdTitle(chat ? 'Show the session as its terminal' : 'Show the session as a chat conversation', 'mod+shift+c');
+  btn.setAttribute('data-kbd', kbdLabel('mod+shift+c'));
+}
+
+/**
+ * Show or hide the chat for the session on screen. Called when a session is
+ * shown, when the switch flips and when the grid comes or goes.
+ */
+function syncSessionChatView() {
+  paintViewModeButton();
+  const session = chatSession(activeSessionId);
+  const show = isChatMode() && !gridViewActive && chatCanShow(session)
+    && terminalArea.style.display !== 'none';
+  terminalArea.classList.toggle('chat-mode', show);
+  if (!show) {
+    sessionChatEl.style.display = 'none';
+    stopChatTimer();
+    return;
+  }
+  sessionChatEl.style.display = 'flex';
+  // A thread opens as its parent with the thread beside it.
+  if (session.threadParent && chatSession(session.threadParent)) {
+    if (chatState.selectedId !== session.threadParent || chatState.thread?.sessionId !== session.sessionId) {
+      chatState.selectedId = session.threadParent;
+      chatState.thread = { parentId: session.threadParent, anchor: session.threadAt, sessionId: session.sessionId };
+    }
+  } else if (chatState.selectedId !== session.sessionId) {
+    chatState.selectedId = session.sessionId;
+    chatState.thread = null;
+  }
+  renderChatMain({ scrollToEnd: true });
+  chatRefreshOpen().then(() => renderChatMain({ scrollToEnd: true }));
+  startChatTimer();
+  // Typing goes to the message box, not the hidden terminal.
+  requestAnimationFrame(() => {
+    if (!isChatMode()) return;
+    const focused = document.activeElement;
+    if (!focused || focused === document.body || focused.closest?.('.xterm')) focusChatComposer();
+  });
+}
+
+function focusChatComposer(which = 'main') {
+  const ta = sessionChatEl.querySelector(`[data-composer="${which}"] textarea`) || sessionChatEl.querySelector('.chat-composer textarea');
+  if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+  return !!ta;
+}
 
 // --- Loading transcripts ---
 
@@ -61,79 +136,27 @@ async function chatRefreshTranscripts(ids) {
     let result;
     try { result = await window.api.readSessionJsonl(id); } catch (err) { result = { error: err.message }; }
     const entries = result.entries || [];
-    chatState.transcripts.set(id, { stamp: stamps[id], entries, messages: chatMessages(entries), error: result.error || null });
+    // A session that has not written its transcript yet just has no messages.
+    const error = result.error && !/not found/i.test(result.error) ? result.error : null;
+    chatState.transcripts.set(id, { stamp: stamps[id], entries, messages: chatMessages(entries), error });
     changed = true;
   }));
   return changed;
 }
 
 function chatThreadsOf(parentId) {
-  return threadsByAnchor(chatAllSessions(), parentId);
+  // An archived thread is out of the conversation.
+  return threadsByAnchor(chatAllSessions().filter(s => !s.archived), parentId);
 }
 
 /** The thread's own messages: what was said after it branched off. */
 function chatThreadMessages(thread) {
   const t = chatState.transcripts.get(thread.sessionId);
   if (!t) return null;
-  const own = threadOwnEntries(t.entries, thread.threadAt || thread.anchor);
-  return chatMessages(own);
+  return chatMessages(threadOwnEntries(t.entries, thread.threadAt || thread.anchor));
 }
 
-// --- Sidebar: the conversations ---
-
-function renderChatList() {
-  if (!chatContent) return;
-  const all = chatAllSessions();
-  const threadCounts = new Map();
-  for (const s of all) if (s.threadParent) threadCounts.set(s.threadParent, (threadCounts.get(s.threadParent) || 0) + 1);
-  const q = chatState.filter.trim().toLowerCase();
-  const list = all
-    .filter(s => !s.threadParent)
-    .filter(s => !q || `${sessionTitle(s)} ${folderBaseName(s.projectPath)}`.toLowerCase().includes(q))
-    .sort((a, b) => String(b.modified).localeCompare(String(a.modified)))
-    .slice(0, CHAT_LIST_LIMIT);
-  const rows = list.map(s => {
-    const id = s.sessionId;
-    const state = chatIsBusy(id) ? 'busy' : chatIsRunning(id) ? 'live' : '';
-    const threads = threadCounts.get(id);
-    return `<div class="chat-row${id === chatState.selectedId ? ' selected' : ''}" data-chat-id="${chatAttr(id)}" title="${chatAttr(sessionTitle(s))}">
-      <span class="chat-dot ${state}"></span>
-      <span class="chat-row-main"><span class="chat-row-title">${escapeHtml(sessionTitle(s))}</span>
-        <span class="chat-row-sub">${escapeHtml(folderBaseName(s.projectPath))}${threads ? ` · ${threads} thread${threads > 1 ? 's' : ''}` : ''}</span></span>
-      <span class="chat-row-time">${s.modified ? escapeHtml(formatDate(new Date(s.modified))) : ''}</span>
-      <button type="button" class="chat-row-archive" data-chat-archive="${chatAttr(id)}" title="Archive: stops the session and takes it out of the list">${PICONS.archive(12)}</button>
-    </div>`;
-  }).join('');
-  const focused = document.activeElement?.id === 'chat-filter';
-  chatContent.innerHTML = `
-    <div class="ghv-head"><span class="ghv-head-title">Chat</span><span class="ws-flex"></span>
-      <button type="button" class="ws-ghost ws-ghost--sm" id="chat-new" title="New conversation: starts a new session">${PICONS.plus(12)}</button></div>
-    <input id="chat-filter" class="chat-filter" type="search" placeholder="Filter conversations…" value="${chatAttr(chatState.filter)}">
-    <div class="chat-rows">${rows || '<div class="ghv-empty">No conversations.</div>'}</div>`;
-  const filter = chatContent.querySelector('#chat-filter');
-  filter.oninput = () => { chatState.filter = filter.value; renderChatList(); };
-  if (focused) { filter.focus(); filter.setSelectionRange(filter.value.length, filter.value.length); }
-  chatContent.querySelector('#chat-new').onclick = () => startChatDraft();
-  chatContent.querySelectorAll('.chat-row').forEach(row => {
-    row.onclick = () => selectChatConversation(row.dataset.chatId);
-  });
-  chatContent.querySelectorAll('[data-chat-archive]').forEach(b => {
-    b.onclick = (e) => { e.stopPropagation(); chatArchive(b.dataset.chatArchive); };
-  });
-}
-
-async function selectChatConversation(id) {
-  chatState.selectedId = id;
-  chatState.thread = null;
-  chatState.draft = null;
-  try { localStorage.setItem(CHAT_SELECTED_KEY, id); } catch {}
-  renderChatList();
-  renderChatMain({ scrollToEnd: true });
-  await chatRefreshOpen();
-  renderChatMain({ scrollToEnd: true });
-}
-
-// --- Main area: one conversation and its thread pane ---
+// --- Drawing ---
 
 function chatAvatar(role) {
   return role === 'user'
@@ -185,7 +208,8 @@ function chatMessageHtml(m, { threads = null, inThread = false } = {}) {
       <button type="button" class="ws-ghost ws-ghost--sm" data-thread-anchor="${chatAttr(m.anchor)}" title="${t ? 'Open the thread' : 'Reply in thread: a side conversation that starts from here, in a session of its own'}">${PICONS.messages(13)}</button>
     </div>`;
   }
-  return `<div class="chat-msg chat-msg--${m.role}${m.role === 'claude' && chatState.thread?.anchor === m.anchor && !inThread ? ' chat-msg--threaded' : ''}">
+  const threaded = m.role === 'claude' && !inThread && chatState.thread?.anchor === m.anchor;
+  return `<div class="chat-msg chat-msg--${m.role}${threaded ? ' chat-msg--threaded' : ''}">
     ${chatAvatar(m.role)}
     <div class="chat-msg-main">
       <div class="chat-msg-head"><span class="chat-msg-name chat-msg-name--${m.role}">${name}</span><span class="chat-msg-time">${escapeHtml(chatTime(m.at))}</span></div>
@@ -197,7 +221,7 @@ function chatMessageHtml(m, { threads = null, inThread = false } = {}) {
 function chatComposerHtml(key, placeholder) {
   return `<div class="chat-composer" data-composer="${key}">
     <textarea rows="1" placeholder="${chatAttr(placeholder)}"></textarea>
-    <button type="button" class="chat-send" title="Send (Enter). Shift+Enter for a new line.">Send</button>
+    <button type="button" class="chat-send" title="${chatAttr(kbdTitle('Send. Shift+Enter for a new line.', 'enter'))}">Send</button>
   </div>`;
 }
 
@@ -209,22 +233,20 @@ function chatWorkingHtml(id) {
 /** Keep what the user typed and where they scrolled across a re-render. */
 function chatSnapshot() {
   const snap = { drafts: {}, scroll: {} };
-  chatViewer.querySelectorAll('.chat-composer').forEach(c => { snap.drafts[c.dataset.composer] = c.querySelector('textarea').value; });
-  const focused = document.activeElement?.closest?.('.chat-composer')?.dataset.composer || null;
-  snap.focused = focused;
-  chatViewer.querySelectorAll('[data-scroll]').forEach(el => {
+  sessionChatEl.querySelectorAll('.chat-composer').forEach(c => { snap.drafts[c.dataset.composer] = c.querySelector('textarea').value; });
+  snap.focused = document.activeElement?.closest?.('#session-chat .chat-composer')?.dataset.composer || null;
+  sessionChatEl.querySelectorAll('[data-scroll]').forEach(el => {
     snap.scroll[el.dataset.scroll] = { top: el.scrollTop, atEnd: el.scrollHeight - el.scrollTop - el.clientHeight < 40 };
   });
   return snap;
 }
 
 function renderChatMain({ scrollToEnd = false } = {}) {
-  if (!chatViewer || activeTab !== 'chat') return;
+  if (!sessionChatEl || sessionChatEl.style.display === 'none') return;
   const snap = chatSnapshot();
-  if (chatState.draft) { renderChatDraft(snap); return; }
   const session = chatSession(chatState.selectedId);
   if (!session) {
-    chatViewer.innerHTML = '<div class="chat-empty">Pick a conversation on the left.</div>';
+    sessionChatEl.innerHTML = '<div class="chat-empty">This session has no conversation to show.</div>';
     return;
   }
   const id = session.sessionId;
@@ -233,115 +255,27 @@ function renderChatMain({ scrollToEnd = false } = {}) {
   const messages = t ? t.messages.map(m => chatMessageHtml(m, { threads })).join('') : '';
   const body = !t ? '<div class="chat-empty">Loading…</div>'
     : t.error ? `<div class="chat-empty">${escapeHtml(t.error)}</div>`
-    : messages || '<div class="chat-empty">No messages yet.</div>';
-  const state = chatIsBusy(id) ? 'busy' : chatIsRunning(id) ? 'live' : '';
+    : messages || '<div class="chat-empty">No messages yet. Write the first one below.</div>';
 
-  chatViewer.innerHTML = `
+  sessionChatEl.innerHTML = `
     <div class="chat-pane chat-pane--main">
-      <div class="chat-head">
-        <span class="chat-dot ${state}"></span>
-        <div class="chat-head-main"><div class="chat-head-title">${escapeHtml(sessionTitle(session))}</div>
-          <div class="chat-head-sub">${escapeHtml(folderBaseName(session.projectPath))}${state === 'busy' ? ' · working' : state === 'live' ? ' · running' : ''}</div></div>
-        ${chatSessionButtons(id)}
-        <button type="button" class="ws-ghost ws-ghost--sm" data-open-session="${chatAttr(id)}" title="Open the session screen">${PICONS.terminal(13)} Open session</button>
-      </div>
       <div class="chat-body" data-scroll="main">${body}${chatWorkingHtml(id)}</div>
       ${chatComposerHtml('main', `Message ${sessionTitle(session)}`)}
     </div>
     ${chatThreadPaneHtml(session)}`;
 
   chatBind(session);
-  // Put back drafts, focus and scroll.
-  chatViewer.querySelectorAll('.chat-composer').forEach(c => {
+  sessionChatEl.querySelectorAll('.chat-composer').forEach(c => {
     const v = snap.drafts[c.dataset.composer];
     const ta = c.querySelector('textarea');
     if (v) { ta.value = v; chatAutosize(ta); }
     if (snap.focused === c.dataset.composer) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
   });
-  chatViewer.querySelectorAll('[data-scroll]').forEach(el => {
+  sessionChatEl.querySelectorAll('[data-scroll]').forEach(el => {
     const was = snap.scroll[el.dataset.scroll];
     if (scrollToEnd || !was || was.atEnd) el.scrollTop = el.scrollHeight;
     else el.scrollTop = was.top;
   });
-}
-
-// --- A new conversation ---
-
-/** Folders to start in: where you worked lately, most recent first. */
-function chatRecentFolders() {
-  const seen = new Set();
-  return chatAllSessions()
-    .filter(s => s.projectPath)
-    .sort((a, b) => String(b.modified).localeCompare(String(a.modified)))
-    .map(s => s.projectPath)
-    .filter(p => !seen.has(p) && seen.add(p))
-    .slice(0, 30);
-}
-
-function startChatDraft() {
-  const current = chatSession(chatState.selectedId);
-  const projectPath = current?.projectPath || chatRecentFolders()[0] || '';
-  chatState.draft = { projectPath };
-  chatState.thread = null;
-  chatState.selectedId = null;
-  renderChatList();
-  renderChatMain();
-  chatViewer.querySelector('[data-composer="main"] textarea')?.focus();
-}
-
-function renderChatDraft(snap) {
-  const d = chatState.draft;
-  const folders = chatRecentFolders();
-  if (d.projectPath && !folders.includes(d.projectPath)) folders.unshift(d.projectPath);
-  const options = folders.map(p => `<option value="${chatAttr(p)}"${p === d.projectPath ? ' selected' : ''}>${escapeHtml(folderBaseName(p))}: ${escapeHtml(p)}</option>`).join('');
-  chatViewer.innerHTML = `
-    <div class="chat-pane chat-pane--main">
-      <div class="chat-head">
-        <div class="chat-head-main"><div class="chat-head-title">New conversation</div>
-          <div class="chat-head-sub">Your first message starts a new session in this folder, with your default session settings.</div></div>
-        <button type="button" class="ws-ghost ws-ghost--sm" data-draft-cancel title="Cancel">${PICONS.x(11)}</button>
-      </div>
-      <div class="chat-body chat-draft">
-        <label class="chat-draft-label">Folder</label>
-        <div class="chat-draft-row">
-          <select class="chat-draft-folder">${options || '<option value="">Pick a folder…</option>'}</select>
-          <button type="button" class="ws-ghost ws-ghost--sm" data-draft-browse>Other folder…</button>
-        </div>
-      </div>
-      ${chatComposerHtml('main', 'Message to start the conversation…')}
-    </div>`;
-  const select = chatViewer.querySelector('.chat-draft-folder');
-  select.onchange = () => { d.projectPath = select.value; };
-  chatViewer.querySelector('[data-draft-browse]').onclick = async () => {
-    const picked = await window.api.browseFolder();
-    if (picked) { d.projectPath = picked; renderChatMain(); }
-  };
-  chatViewer.querySelector('[data-draft-cancel]').onclick = () => {
-    chatState.draft = null;
-    chatState.selectedId = (() => { try { return localStorage.getItem(CHAT_SELECTED_KEY); } catch { return null; } })();
-    renderChatList();
-    renderChatMain({ scrollToEnd: true });
-  };
-  chatBind(null);
-  const ta = chatViewer.querySelector('[data-composer="main"] textarea');
-  if (snap.drafts.main) { ta.value = snap.drafts.main; chatAutosize(ta); }
-  if (snap.focused === 'main') ta.focus();
-}
-
-/** The first message of a new conversation: a new session with it as its first prompt. */
-async function chatStartConversation(ta, text) {
-  const projectPath = chatState.draft?.projectPath;
-  if (!projectPath) { alertChat('Pick a folder first'); return; }
-  ta.disabled = true;
-  const project = { projectPath };
-  const options = { ...(await resolveDefaultSessionOptions(project)), initialPrompt: text };
-  const id = await launchNewSession(project, options, { focus: false });
-  ta.value = '';
-  chatState.draft = null;
-  if (id) {
-    chatState.sending.add(id);
-    await selectChatConversation(id);
-  }
 }
 
 function chatThreadPaneHtml(parent) {
@@ -363,9 +297,8 @@ function chatThreadPaneHtml(parent) {
     <div class="chat-head">
       <div class="chat-head-main"><div class="chat-head-title">Thread</div>
         <div class="chat-head-sub">${escapeHtml(sessionTitle(parent))}</div></div>
-      ${th.sessionId ? chatSessionButtons(th.sessionId) : ''}
-      ${th.sessionId ? `<button type="button" class="ws-ghost ws-ghost--sm" data-open-session="${chatAttr(th.sessionId)}" title="Open the thread's session screen">${PICONS.terminal(13)} Open session</button>` : ''}
-      <button type="button" class="ws-ghost ws-ghost--sm" data-thread-close title="Close the thread">${PICONS.x(11)}</button>
+      ${th.sessionId ? chatThreadButtons(th.sessionId) : ''}
+      <button type="button" class="ws-ghost ws-ghost--sm" data-thread-close title="${chatAttr(kbdTitle('Close the thread', 'esc'))}" ${kbdAttrs('esc')}>${PICONS.x(11)}</button>
     </div>
     <div class="chat-body" data-scroll="thread">
       <div class="chat-thread-root">${rootHtml}</div>
@@ -376,46 +309,46 @@ function chatThreadPaneHtml(parent) {
   </div>`;
 }
 
+/** The thread's own session: its terminal, stop while it runs, archive. */
+function chatThreadButtons(id) {
+  const stop = chatIsRunning(id)
+    ? `<button type="button" class="ws-ghost ws-ghost--sm" data-chat-stop="${chatAttr(id)}" title="Stop the thread's session. Your next reply resumes it.">${PICONS.x(11)} Stop</button>`
+    : '';
+  return `<button type="button" class="ws-ghost ws-ghost--sm" data-open-terminal="${chatAttr(id)}" title="Show the thread's session as its terminal">${PICONS.terminal(12)} Terminal</button>`
+    + stop
+    + `<button type="button" class="ws-ghost ws-ghost--sm" data-chat-archive="${chatAttr(id)}" title="Archive the thread: stops its session and takes it out of the conversation">${PICONS.archive(12)}</button>`;
+}
+
 function chatAutosize(ta) {
   ta.style.height = 'auto';
   ta.style.height = Math.min(ta.scrollHeight, 200) + 'px';
 }
 
 function chatBind(session) {
-  chatViewer.querySelectorAll('[data-open-session]').forEach(b => {
-    b.onclick = () => openChatSessionScreen(b.dataset.openSession);
+  sessionChatEl.querySelectorAll('[data-open-terminal]').forEach(b => {
+    b.onclick = () => chatOpenTerminal(b.dataset.openTerminal);
   });
-  if (!session) {
-    // The new-conversation draft has only its composer.
-    chatViewer.querySelectorAll('.chat-composer').forEach(c => {
-      const ta = c.querySelector('textarea');
-      const send = () => { const text = ta.value.trim(); if (text) chatStartConversation(ta, text).catch(err => { ta.disabled = false; alertChat(err.message || String(err)); }); };
-      ta.oninput = () => chatAutosize(ta);
-      ta.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
-      c.querySelector('.chat-send').onclick = send;
-    });
-    return;
-  }
-  chatViewer.querySelectorAll('[data-chat-stop]').forEach(b => {
-    b.onclick = () => chatStop(b.dataset.chatStop);
+  sessionChatEl.querySelectorAll('[data-chat-stop]').forEach(b => {
+    b.onclick = async () => { await window.api.stopSession(b.dataset.chatStop); await pollActiveSessions(); renderChatMain(); };
   });
-  chatViewer.querySelectorAll('[data-chat-archive]').forEach(b => {
-    b.onclick = () => chatArchive(b.dataset.chatArchive);
+  sessionChatEl.querySelectorAll('[data-chat-archive]').forEach(b => {
+    b.onclick = () => chatArchiveThread(b.dataset.chatArchive);
   });
-  chatViewer.querySelectorAll('[data-thread-anchor]').forEach(b => {
+  sessionChatEl.querySelectorAll('[data-thread-anchor]').forEach(b => {
     b.onclick = () => openChatThread(session.sessionId, b.dataset.threadAnchor);
   });
-  chatViewer.querySelectorAll('[data-thread-open]').forEach(b => {
+  sessionChatEl.querySelectorAll('[data-thread-open]').forEach(b => {
     b.onclick = () => openChatThread(session.sessionId, b.dataset.anchor, b.dataset.threadOpen);
   });
-  const close = chatViewer.querySelector('[data-thread-close]');
-  if (close) close.onclick = () => { chatState.thread = null; renderChatMain(); };
-  chatViewer.querySelectorAll('.chat-composer').forEach(c => {
+  const close = sessionChatEl.querySelector('[data-thread-close]');
+  if (close) close.onclick = closeChatThread;
+  sessionChatEl.querySelectorAll('.chat-composer').forEach(c => {
     const ta = c.querySelector('textarea');
     const send = () => chatSend(c.dataset.composer, ta);
     ta.oninput = () => chatAutosize(ta);
     ta.onkeydown = (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+      else if (e.key === 'Escape' && c.dataset.composer === 'thread') { e.preventDefault(); closeChatThread(); }
     };
     c.querySelector('.chat-send').onclick = send;
   });
@@ -432,49 +365,36 @@ async function openChatThread(parentId, anchor, threadId = null) {
     await chatRefreshTranscripts([threadId]);
     renderChatMain();
   }
-  chatViewer.querySelector('[data-composer="thread"] textarea')?.focus();
+  focusChatComposer('thread');
 }
 
-/** The session full screen, in the Sessions tab. */
-async function openChatSessionScreen(id) {
-  const session = chatSession(id) || (typeof cachedAllProjects !== 'undefined'
-    ? cachedAllProjects.flatMap(p => p.sessions || []).find(s => s.sessionId === id) : null);
-  if (!session) return;
-  const tab = document.querySelector('.sidebar-tab[data-tab="sessions"]');
-  if (tab && activeTab !== 'sessions') tab.click();
-  await openSession(session);
-  if (typeof openSessionInSessionsTab === 'function') openSessionInSessionsTab(id);
-}
-
-// --- Close and archive ---
-
-/** Close (stop, only while it runs) and Archive, for a conversation or a thread. */
-function chatSessionButtons(id) {
-  const stop = chatIsRunning(id)
-    ? `<button type="button" class="ws-ghost ws-ghost--sm" data-chat-stop="${chatAttr(id)}" title="Close: stop the running session. The conversation stays; your next message resumes it.">${PICONS.x(11)} Close</button>`
-    : '';
-  return stop + `<button type="button" class="ws-ghost ws-ghost--sm" data-chat-archive="${chatAttr(id)}" title="Archive: stop the session and take it out of the list">${PICONS.archive(12)} Archive</button>`;
-}
-
-async function chatStop(id) {
-  await window.api.stopSession(id);
-  if (typeof pollActiveSessions === 'function') await pollActiveSessions();
-  renderChatList();
+function closeChatThread() {
+  chatState.thread = null;
   renderChatMain();
+  focusChatComposer('main');
 }
 
-async function chatArchive(id) {
+/** Reply in a thread on Claude's latest reply (its existing thread, or a new one). */
+function replyInThreadToLatest() {
+  const msgs = chatState.transcripts.get(chatState.selectedId)?.messages || [];
+  const last = [...msgs].reverse().find(m => m.role === 'claude');
+  if (last) openChatThread(chatState.selectedId, last.anchor);
+}
+
+/** A thread's session in the terminal view. */
+async function chatOpenTerminal(id) {
   const session = chatSession(id);
   if (!session) return;
-  // Archiving a conversation leaves its threads alone: they are sessions of their own.
+  setSessionViewMode('terminal');
+  await openSession(session);
+}
+
+async function chatArchiveThread(id) {
+  const session = chatSession(id);
+  if (!session) return;
   await toggleArchiveSession(session);
   if (chatState.thread?.sessionId === id) chatState.thread = null;
-  if (chatState.selectedId === id) {
-    chatState.selectedId = null;
-    chatState.thread = null;
-    try { localStorage.removeItem(CHAT_SELECTED_KEY); } catch {}
-  }
-  setTimeout(() => { renderChatList(); renderChatMain(); }, 300);
+  setTimeout(() => renderChatMain(), 300);
 }
 
 // --- Sending ---
@@ -552,7 +472,7 @@ function alertChat(message) {
   const bar = document.createElement('div');
   bar.className = 'chat-error';
   bar.textContent = message;
-  chatViewer.appendChild(bar);
+  sessionChatEl.appendChild(bar);
   setTimeout(() => bar.remove(), 6000);
 }
 
@@ -571,11 +491,11 @@ async function chatRefreshOpen() {
 
 let chatLastStates = '';
 async function chatTick() {
-  if (activeTab !== 'chat') return;
+  if (sessionChatEl.style.display === 'none') { stopChatTimer(); return; }
+  if (!sessionChatEl.offsetParent) return; // another tab covers it
   const changed = await chatRefreshOpen();
   // Busy and running come from elsewhere; re-render when they change too.
-  const id = chatState.selectedId;
-  const ids = [id, chatState.thread?.sessionId].filter(Boolean);
+  const ids = [chatState.selectedId, chatState.thread?.sessionId].filter(Boolean);
   const states = ids.map(i => `${chatIsBusy(i)}${chatIsRunning(i)}`).join();
   if (changed || states !== chatLastStates) {
     chatLastStates = states;
@@ -583,23 +503,23 @@ async function chatTick() {
   }
 }
 
-function showChatView() {
-  hideAllViewers();
-  placeholder.style.display = 'none';
-  terminalArea.style.display = 'none';
-  chatViewer.style.display = 'flex';
-  renderChatList();
-  renderChatMain({ scrollToEnd: true });
-  chatRefreshOpen().then(() => renderChatMain({ scrollToEnd: true }));
-  clearInterval(chatState.timer);
-  chatState.timer = setInterval(chatTick, CHAT_REFRESH_MS);
-  clearInterval(chatState.listTimer);
-  chatState.listTimer = setInterval(() => { if (activeTab === 'chat') renderChatList(); }, 5000);
+function startChatTimer() {
+  if (!chatState.timer) chatState.timer = setInterval(chatTick, CHAT_REFRESH_MS);
 }
 
-function hideChatView() {
-  if (chatViewer) chatViewer.style.display = 'none';
+function stopChatTimer() {
   clearInterval(chatState.timer);
-  clearInterval(chatState.listTimer);
-  chatState.timer = chatState.listTimer = null;
+  chatState.timer = null;
 }
+
+// The switch lives in the session header.
+(function installViewModeButton() {
+  const controls = document.getElementById('terminal-header-controls');
+  if (!controls || document.getElementById('terminal-view-mode-btn')) return;
+  const btn = document.createElement('button');
+  btn.id = 'terminal-view-mode-btn';
+  btn.type = 'button';
+  btn.onclick = toggleSessionViewMode;
+  controls.insertBefore(btn, controls.firstChild.nextSibling);
+  paintViewModeButton();
+})();

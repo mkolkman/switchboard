@@ -136,7 +136,6 @@ function hideViewerPanels() {
   jsonlViewer.style.display = 'none';
   if (typeof hideGithubView === 'function') hideGithubView();
   if (typeof hideTodoView === 'function') hideTodoView();
-  if (typeof hideChatView === 'function') hideChatView();
   if (typeof hideHelpscoutView === 'function') hideHelpscoutView();
   if (typeof hideGrafanaView === 'function') hideGrafanaView();
   terminalArea.style.display = '';

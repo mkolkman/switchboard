@@ -343,6 +343,7 @@ function focusGridCard(sessionId) {
 
 function showGridView() {
   gridViewActive = true;
+  if (typeof syncSessionChatView === 'function') syncSessionChatView();
   localStorage.setItem('gridViewActive', '1');
   placeholder.style.display = 'none';
   terminalHeader.style.display = 'none';
@@ -403,6 +404,7 @@ function initGridObservers() {
 
 function hideGridView({ remember = true } = {}) {
   gridViewActive = false;
+  if (typeof syncSessionChatView === 'function') queueMicrotask(syncSessionChatView);
   if (remember) localStorage.setItem('gridViewActive', '0');
   unwrapGridCards();
   terminalsEl.classList.remove('grid-layout');
