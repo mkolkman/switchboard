@@ -15,15 +15,23 @@ function buildSuggestPrompt({ reply, prompt = '' }) {
     const t = String(s || '').trim();
     return t.length > n ? `${t.slice(0, n / 2)}\n…\n${t.slice(-n / 2)}` : t;
   };
-  return `You suggest quick replies for a chat between a developer and Claude, an AI coding assistant.
-Below is the developer's last message and Claude's reply that ends its turn.
+  return `You propose one-click quick replies in a chat between a developer and Claude, an AI coding assistant.
 
-Propose at most ${MAX_SUGGESTIONS} short replies the developer would plausibly send next, each a ready-to-send message:
-- Only when the reply clearly invites an answer: a question, a choice between options, a proposal awaiting approval, or an obvious next step the developer would ask for (for example "push" after committed work).
-- Answer the actual question or offer the actual choices named in the reply. Never generic filler like "Thanks", "OK", "Tell me more" or "Continue".
-- Each at most 8 words, in the language of the developer's message, in the developer's terse style.
-- No follow-up questions of your own and no requests for more explanation: an answer, an explanation or a report that asks the developer nothing gets an empty list.
-- When no reply is clearly called for, return an empty list. An empty list is often the right answer.
+Step 1. Read Claude's reply below and decide: does it ask the developer something or wait for the developer's decision?
+That is the case when it asks a question (yes/no, either/or, "shall I…?", "which one?"), lists options to choose from, or proposes something and waits for approval. A report that says work is committed but not pushed also waits for a decision: "push".
+It is NOT the case for an explanation, an answer to the developer's question, or a status report that asks nothing.
+
+Step 2. If it does, give up to ${MAX_SUGGESTIONS} replies that answer exactly that: for a yes/no question both "ja" and "nee" (or "yes"/"no"), for options each option in a few words, for a proposal approve and decline. If it does not, give an empty list.
+
+Rules: each reply at most 6 words, ready to send, in the language of the conversation, terse like a busy developer. Never invent new topics, follow-up questions or filler like "thanks".
+
+Examples:
+Reply: "Gecommit als abc123, niet gepusht." -> ["push"]
+Reply: "Zal ik ook de tests bijwerken?" -> ["ja", "nee"]
+Reply: "Twee opties: A) een timer, B) een MCP-tool. Welke wil je?" -> ["A: timer", "B: MCP-tool"]
+Reply: "De API zet stop_reason op end_turn als het model klaar is." -> []
+Reply: "Klaar. Alle tests slagen." -> []
+Reply: "Volgende vraag: heb je een huisdier?" -> ["ja", "nee"]
 
 Respond with only a JSON array of strings, nothing else.
 
