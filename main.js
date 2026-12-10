@@ -173,6 +173,19 @@ ipcMain.on('pr-step-result', (_event, requestId, result) => {
 const previewMcp = createPreviewMcpServer({
   onOpen: (sessionId, url) => sendPreview(sessionId, url, 'tool'),
   onShowPrFiles: (sessionId, step) => sendPrStep(sessionId, step),
+  // end_session: the window stops and archives the session once its turn ends.
+  onEndSession: (sessionId, reason) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return false;
+    const session = activeSessions.get(sessionId);
+    const id = session?.realSessionId || sessionId;
+    log.info(`[end-session] ${id} asked to end${reason ? `: ${reason}` : ''}`);
+    mainWindow.webContents.send('session-end-requested', id);
+    return true;
+  },
+  isAutoSession: (sessionId) => {
+    const id = activeSessions.get(sessionId)?.realSessionId || sessionId;
+    try { return dbModule.isAutoStartedSession(id); } catch { return false; }
+  },
   log,
   scriptDir: app.getPath('userData'),
 });

@@ -289,6 +289,7 @@ contextBridge.exposeInMainWorld('api', {
   onPrStepShow: (callback) => {
     ipcRenderer.on('pr-step-show', (_event, sessionId, step, requestId) => callback(sessionId, step, requestId));
   },
+  onSessionEndRequested: (callback) => ipcRenderer.on('session-end-requested', (_event, sessionId) => callback(sessionId)),
   prStepResult: (requestId, result) => ipcRenderer.send('pr-step-result', requestId, result),
   onMcpCloseTab: (callback) => {
     ipcRenderer.on('mcp-close-tab', (_event, sessionId, diffId) => callback(sessionId, diffId));

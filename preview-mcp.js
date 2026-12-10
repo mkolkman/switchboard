@@ -26,6 +26,26 @@ const TOOL_NAME = 'open_preview';
 const TOOL_ID = `mcp__${SERVER_NAME}__${TOOL_NAME}`;
 const PR_FILES_TOOL_NAME = 'show_pr_files';
 const PR_FILES_TOOL_ID = `mcp__${SERVER_NAME}__${PR_FILES_TOOL_NAME}`;
+const END_TOOL_NAME = 'end_session';
+const END_TOOL_ID = `mcp__${SERVER_NAME}__${END_TOOL_NAME}`;
+
+const END_TOOL = {
+  name: END_TOOL_NAME,
+  description: 'Stop this session and archive it in Switchboard once your current turn ends. '
+    + 'Call it only when the work is done and nothing is left for the user to answer or decide, '
+    + 'and only in a session Switchboard started on its own (its instructions say so) or when the user asks for it. '
+    + 'Write your final report first: the session stops right after the turn, and the report stays readable in the archive.',
+  inputSchema: {
+    type: 'object',
+    properties: { reason: { type: 'string', description: 'Optional: one line on why the session is done' } },
+  },
+};
+
+/** Told to a session Switchboard started on its own (auto-fix, a schedule). */
+const AUTO_SESSION_INSTRUCTIONS = 'Switchboard started this session on its own (an auto-fix or a scheduled task); nobody is watching it. '
+  + 'When your work is done and nothing is left for the user, write a short final report and then call end_session, '
+  + 'so the session stops and is archived. When you need the user (a decision, an approval, something you could not do), '
+  + 'ask them and do not call end_session.';
 
 const TOOLS = [{
   name: TOOL_NAME,
@@ -139,7 +159,7 @@ function prFilesReply(step, result) {
  * One JSON-RPC request in, its response out (null for a notification). A
  * show_pr_files call answers with a promise: it waits for the window.
  */
-function handleRpc(msg, sessionId, onOpen, onShowPrFiles = null) {
+function handleRpc(msg, sessionId, onOpen, onShowPrFiles = null, { onEndSession = null, isAutoSession = null } = {}) {
   const reply = (result) => ({ jsonrpc: '2.0', id: msg.id, result });
   const fail = (code, message) => ({ jsonrpc: '2.0', id: msg.id, error: { code, message } });
   if (msg.id === undefined || msg.id === null) return null;
@@ -149,11 +169,12 @@ function handleRpc(msg, sessionId, onOpen, onShowPrFiles = null) {
         protocolVersion: msg.params?.protocolVersion || '2025-06-18',
         capabilities: { tools: {} },
         serverInfo: { name: 'Switchboard preview', version: '1.0.0' },
+        ...(onEndSession && isAutoSession?.(sessionId) ? { instructions: AUTO_SESSION_INSTRUCTIONS } : {}),
       });
     case 'ping':
       return reply({});
     case 'tools/list':
-      return reply({ tools: onShowPrFiles ? TOOLS : TOOLS.filter(t => t.name === TOOL_NAME) });
+      return reply({ tools: [...(onShowPrFiles ? TOOLS : TOOLS.filter(t => t.name === TOOL_NAME)), ...(onEndSession ? [END_TOOL] : [])] });
     case 'tools/call': {
       if (msg.params?.name === PR_FILES_TOOL_NAME && onShowPrFiles) {
         const step = prFilesTarget(msg.params?.arguments);
@@ -161,6 +182,12 @@ function handleRpc(msg, sessionId, onOpen, onShowPrFiles = null) {
         // What the window did with it, not that it was sent: shown, waiting, or why not.
         return Promise.resolve(onShowPrFiles(sessionId, step)).catch(err => ({ error: err?.message || String(err) }))
           .then(result => reply(prFilesReply(step, result)));
+      }
+      if (msg.params?.name === END_TOOL_NAME && onEndSession) {
+        const ok = onEndSession(sessionId, String(msg.params?.arguments?.reason || '').slice(0, 200));
+        return reply(ok
+          ? { content: [{ type: 'text', text: 'Switchboard stops and archives this session when your turn ends. Finish your reply; do not start new work.' }] }
+          : { content: [{ type: 'text', text: 'Switchboard has no window to do it in; the session stays open.' }], isError: true });
       }
       if (msg.params?.name !== TOOL_NAME) return fail(-32602, `Unknown tool ${msg.params?.name}`);
       const target = previewTarget(msg.params?.arguments?.url);
@@ -173,7 +200,7 @@ function handleRpc(msg, sessionId, onOpen, onShowPrFiles = null) {
   }
 }
 
-function createPreviewMcpServer({ onOpen, onShowPrFiles = null, log, scriptDir }) {
+function createPreviewMcpServer({ onOpen, onShowPrFiles = null, onEndSession = null, isAutoSession = null, log, scriptDir }) {
   const token = crypto.randomBytes(16).toString('hex');
   let server = null;
   let port = null;
@@ -206,7 +233,7 @@ function createPreviewMcpServer({ onOpen, onShowPrFiles = null, log, scriptDir }
           return;
         }
         const list = Array.isArray(msg) ? msg : [msg];
-        Promise.all(list.map(m => handleRpc(m, match[2], onOpen, onShowPrFiles))).then((answers) => {
+        Promise.all(list.map(m => handleRpc(m, match[2], onOpen, onShowPrFiles, { onEndSession, isAutoSession }))).then((answers) => {
           const out = answers.filter(Boolean);
           if (!out.length) { res.writeHead(202).end(); return; }
           res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(Array.isArray(msg) ? out : out[0]));
@@ -225,7 +252,8 @@ function createPreviewMcpServer({ onOpen, onShowPrFiles = null, log, scriptDir }
   async function launchArgs(sessionId) {
     await start();
     const config = { mcpServers: { [SERVER_NAME]: { type: 'http', url: `http://127.0.0.1:${port}/mcp/${token}/${sessionId}` } } };
-    return ['--mcp-config', JSON.stringify(config), '--allowedTools', onShowPrFiles ? `${TOOL_ID} ${PR_FILES_TOOL_ID}` : TOOL_ID];
+    const allowed = [TOOL_ID, ...(onShowPrFiles ? [PR_FILES_TOOL_ID] : []), ...(onEndSession ? [END_TOOL_ID] : [])];
+    return ['--mcp-config', JSON.stringify(config), '--allowedTools', allowed.join(' ')];
   }
 
   /** Environment for a session: its BROWSER sends prototype pages here. */
@@ -249,4 +277,4 @@ function createPreviewMcpServer({ onOpen, onShowPrFiles = null, log, scriptDir }
   return { start, launchArgs, launchEnv, stop };
 }
 
-module.exports = { createPreviewMcpServer, handleRpc, previewTarget, prFilesTarget, prFilesReply, browserScript, TOOL_ID, PR_FILES_TOOL_ID };
+module.exports = { createPreviewMcpServer, handleRpc, previewTarget, prFilesTarget, prFilesReply, browserScript, TOOL_ID, PR_FILES_TOOL_ID, END_TOOL_ID, AUTO_SESSION_INSTRUCTIONS };

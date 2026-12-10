@@ -135,3 +135,18 @@ test('the BROWSER script sends prototype pages to Switchboard and the rest to th
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('end_session: listed and allowed, asks the window, and tells automatic sessions', async () => {
+  const { handleRpc: rpc, AUTO_SESSION_INSTRUCTIONS } = require('../preview-mcp');
+  const ended = [];
+  const opts = { onEndSession: (id, reason) => { ended.push([id, reason]); return true; }, isAutoSession: (id) => id === 'auto' };
+  const list = await rpc({ id: 1, method: 'tools/list' }, 's', () => true, null, opts);
+  assert.ok(list.result.tools.some(t => t.name === 'end_session'));
+  const call = await rpc({ id: 2, method: 'tools/call', params: { name: 'end_session', arguments: { reason: 'done' } } }, 's', () => true, null, opts);
+  assert.ok(!call.result.isError);
+  assert.deepEqual(ended, [['s', 'done']]);
+  const auto = await rpc({ id: 3, method: 'initialize', params: {} }, 'auto', () => true, null, opts);
+  assert.equal(auto.result.instructions, AUTO_SESSION_INSTRUCTIONS);
+  const plain = await rpc({ id: 4, method: 'initialize', params: {} }, 's', () => true, null, opts);
+  assert.equal(plain.result.instructions, undefined);
+});

@@ -970,6 +970,12 @@ function recordAutoStart(sessionId, source) {
   stmts.autoStartSet.run(sessionId, source);
 }
 
+/** Whether a session was started without the user: by auto-fix or a schedule. */
+function isAutoStartedSession(sessionId) {
+  const row = db.prepare('SELECT autoStart, scheduleId FROM session_meta WHERE sessionId = ?').get(sessionId);
+  return !!(row && (row.autoStart || row.scheduleId));
+}
+
 /** A thread of parentId, branched off after its message atUuid (Chat tab). */
 function recordThread(sessionId, parentId, atUuid) {
   stmts.threadSet.run(sessionId, parentId, atUuid);
@@ -1004,6 +1010,7 @@ function closeDb() {
 }
 
 module.exports = {
+  isAutoStartedSession,
   DATA_DIR,
   getMeta, getAllMeta, setName, toggleStar, setArchived,
   isCachePopulated, getAllCached, getCachedByFolder, getCachedSession, upsertCachedSessions, isTestSessionPrompt,

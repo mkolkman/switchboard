@@ -197,8 +197,8 @@ function chatQuestionHtml(p) {
  * A reply: questions to the user and the turn's last message show, the steps
  * in between fold into one line each (chat-model.js replyLayout).
  */
-function chatPartsHtml(parts, msgKey = '') {
-  return replyLayout(parts).map((block, i) => {
+function chatPartsHtml(parts, msgKey = '', closed = false) {
+  return replyLayout(parts, { closed }).map((block, i) => {
     if (block.kind === 'part') {
       const p = block.part;
       if (p.kind === 'question') return chatQuestionHtml(p);
@@ -222,7 +222,7 @@ function chatMessageHtml(m, { threads = null, inThread = false } = {}) {
   const name = m.role === 'user' ? 'You' : 'Claude';
   const body = m.role === 'user'
     ? `<div class="chat-text chat-text--user">${escapeHtml(m.text)}</div>`
-    : chatPartsHtml(m.parts, m.uuid);
+    : chatPartsHtml(m.parts, m.uuid, m.closed);
   let threadLine = '';
   let actions = '';
   if (!inThread && m.role === 'claude') {

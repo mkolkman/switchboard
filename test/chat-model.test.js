@@ -55,7 +55,7 @@ test('a finished reply shows its last message and folds the steps before it', ()
     { kind: 'tools', tools: [{ name: 'Read', summary: 'a.js' }, { name: 'Bash', summary: 'ls' }] },
     { kind: 'text', text: 'Found it, fixing.' },
     { kind: 'tools', tools: [{ name: 'Edit', summary: 'a.js' }] },
-    { kind: 'text', text: 'Done: fixed a.js.' },
+    { kind: 'text', text: 'Done: fixed a.js.', final: true },
   ];
   const layout = replyLayout(parts);
   assert.deepEqual(layout.map(b => b.kind), ['fold', 'part']);
@@ -93,4 +93,33 @@ test('a dismissed question has no answer', () => {
   const q = chatMessages(entries)[1].parts[0];
   assert.equal(q.answer, null);
   assert.equal(q.skipped, true);
+});
+
+test('the report stays open when a background task brings a later update', () => {
+  const parts = [
+    { kind: 'tools', tools: [{ name: 'Bash', summary: 'build' }] },
+    { kind: 'text', text: 'Report: done, build is running.', final: true },
+    { kind: 'text', text: 'Build finished, checking.' },
+    { kind: 'tools', tools: [{ name: 'Read', summary: 'log' }] },
+    { kind: 'text', text: 'Update: installed.', final: true },
+  ];
+  const layout = replyLayout(parts);
+  assert.deepEqual(layout.map(b => b.kind === 'part' ? b.part.text : 'fold'),
+    ['fold', 'Report: done, build is running.', 'fold', 'Update: installed.']);
+});
+
+test('end_turn marks the final text; an interrupted reply shows its last text once closed', () => {
+  const entries = [
+    { type: 'user', uuid: 'u1', message: { content: 'go' } },
+    { type: 'assistant', uuid: 'a1', message: { stop_reason: 'tool_use', content: [{ type: 'text', text: 'Looking.' }] } },
+    { type: 'assistant', uuid: 'a2', message: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Done.' }] } },
+    { type: 'user', uuid: 'u2', message: { content: 'more' } },
+    { type: 'assistant', uuid: 'a3', message: { stop_reason: 'tool_use', content: [{ type: 'text', text: 'Starting.' }] } },
+    { type: 'user', uuid: 'u3', message: { content: 'stop' } },
+  ];
+  const m = chatMessages(entries);
+  assert.deepEqual(m[1].parts.map(p => p.final), [false, true]);
+  assert.equal(replyLayout(m[3].parts).some(b => b.kind === 'part'), false, 'still open: a step');
+  assert.equal(m[3].closed, true);
+  assert.equal(replyLayout(m[3].parts, { closed: true })[0].part.text, 'Starting.');
 });

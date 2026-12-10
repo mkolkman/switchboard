@@ -8719,7 +8719,12 @@ body.kbd-reveal [data-kbd]::after {
 .chat-error { position: absolute; left: 50%; bottom: 80px; transform: translateX(-50%); padding: 8px 14px; border-radius: 8px; background: #5a2328; color: #ffd0d4; font-size: 12px; }
 
 /* GitHub tab: Merged or closed folded at the bottom, like Archived and Automatic in Sessions. */
-.ghv-closed-sec { margin: 16px 6px 0; }
+/* Stuck to the bottom of the sidebar: pushed down when the list is short,
+   and while folded its line stays in view when the list scrolls. */
+#github-content { display: flex; flex-direction: column; }
+#github-content > * { flex-shrink: 0; }
+.ghv-closed-sec { margin: auto 6px 0; padding-top: 16px; }
+.ghv-closed-sec:not(:has(> .archived-toggle.open)) { position: sticky; bottom: -16px; z-index: 2; background: #18181f; padding-bottom: 16px; }
 .ghv-closed-sec::before { content: ''; display: block; height: 1px; background: rgba(255,255,255,0.06); margin-bottom: 4px; }
 .ghv-closed-sec .ghv-row { margin: 0 -6px; }
 

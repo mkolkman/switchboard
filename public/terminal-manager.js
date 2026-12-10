@@ -758,8 +758,6 @@ function showSession(sessionId) {
   if (item) item.classList.add('active');
   setActiveSession(sessionId);
   clearNotifications(sessionId);
-  // Opened on screen: an automatic session is the user's now (auto-session-cleanup.js).
-  if (typeof noteSessionAdopted === 'function') noteSessionAdopted(sessionId);
 
   if (gridViewActive) {
     // Ensure grid layout is set up (e.g. on first session after startup restore)

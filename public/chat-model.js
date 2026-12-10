@@ -92,6 +92,8 @@
       }
       const prompt = promptText(entry);
       if (prompt !== null) {
+        // The user wrote again: the reply before it is over, finished or not.
+        if (reply) reply.closed = true;
         reply = null;
         out.push({ role: 'user', uuid: entry.uuid, at: entry.timestamp, text: prompt });
         continue;
@@ -108,7 +110,9 @@
       for (const block of content) {
         if (!block) continue;
         if (block.type === 'text' && block.text && block.text.trim()) {
-          reply.parts.push({ kind: 'text', text: block.text.trim() });
+          // end_turn marks the message that ends a turn: a report, not a step.
+          // A later turn (after a background task) ends with one of its own.
+          reply.parts.push({ kind: 'text', text: block.text.trim(), final: entry.message.stop_reason === 'end_turn' });
         } else if (block.type === 'tool_use' && block.name === 'AskUserQuestion') {
           const q = { kind: 'question', id: block.id, answer: null, questions: ((block.input && block.input.questions) || []).map(x => ({
             question: String(x.question || ''), options: (x.options || []).map(o => String(o.label || '')).filter(Boolean),
@@ -136,20 +140,23 @@
   }
 
   /**
-   * How a reply shows: the questions to the user and the turn's last message
-   * stay open, every run of steps in between (Claude's updates, tool calls)
-   * becomes one fold. The last message only counts as final when nothing came
-   * after it; while Claude still works it is a step like the others.
+   * How a reply shows: questions to the user and every message that ended a
+   * turn (stop_reason end_turn: the report, and each later update after a
+   * background task) stay open; every run of steps in between becomes one
+   * fold. Read from the transcript, not from timing. A reply cut off (the user
+   * interrupted, so no end_turn) shows its last message once it is closed.
    * Returns [{ kind: 'part', part } | { kind: 'fold', parts, texts, tools }].
    */
-  function replyLayout(parts) {
+  function replyLayout(parts, { closed = false } = {}) {
     const list = parts || [];
-    const last = list.length - 1;
-    const finalAt = last >= 0 && list[last].kind === 'text' ? last : -1;
+    let finalAt = -1;
+    if (closed && !list.some(p => p.kind === 'text' && p.final)) {
+      for (let i = list.length - 1; i >= 0; i--) if (list[i].kind === 'text') { finalAt = i; break; }
+    }
     const out = [];
     let fold = null;
     list.forEach((p, i) => {
-      if (p.kind === 'question' || i === finalAt) { fold = null; out.push({ kind: 'part', part: p }); return; }
+      if (p.kind === 'question' || (p.kind === 'text' && p.final) || i === finalAt) { fold = null; out.push({ kind: 'part', part: p }); return; }
       if (!fold) { fold = { kind: 'fold', parts: [], texts: 0, tools: [] }; out.push(fold); }
       fold.parts.push(p);
       if (p.kind === 'text') fold.texts++;
