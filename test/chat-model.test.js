@@ -79,7 +79,7 @@ test('an AskUserQuestion becomes a question with the answer the user picked', ()
   ];
   const [, reply] = chatMessages(entries);
   assert.equal(reply.parts[0].kind, 'question');
-  assert.deepEqual(reply.parts[0].questions[0].options, ['Red', 'Blue']);
+  assert.deepEqual(reply.parts[0].questions[0].options.map(o => o.label), ['Red', 'Blue']);
   assert.equal(reply.parts[0].answer, 'Blue');
   assert.equal(reply.parts[1].text, 'Blue it is.');
 });
@@ -122,4 +122,29 @@ test('end_turn marks the final text; an interrupted reply shows its last text on
   assert.equal(replyLayout(m[3].parts).some(b => b.kind === 'part'), false, 'still open: a step');
   assert.equal(m[3].closed, true);
   assert.equal(replyLayout(m[3].parts, { closed: true })[0].part.text, 'Starting.');
+});
+
+const { questionKeys, questionAnswered } = require('../public/chat-model');
+const opts = (...l) => l.map(label => ({ label, description: '' }));
+
+test('one single-select question is answered with its digit', () => {
+  assert.deepEqual(questionKeys([{ options: opts('A', 'B', 'C') }], [{ picks: [1] }]), ['2']);
+});
+
+test('typed text goes through Type something else', () => {
+  assert.deepEqual(questionKeys([{ options: opts('A', 'B') }], [{ other: 'Paars\n' }]), ['3', 'Paars', '\r']);
+});
+
+test('a multi-select question toggles its picks and moves down to Next', () => {
+  assert.deepEqual(questionKeys([{ multiSelect: true, options: opts('A', 'B', 'C') }], [{ picks: [2, 0] }]),
+    ['1', '3', '\x1b[B'.repeat(4), '\r']);
+  assert.deepEqual(questionKeys([{ multiSelect: true, options: opts('A', 'B', 'C') }], [{ picks: [0], other: 'Mango' }]),
+    ['1', '4', 'Mango', '\x1b[B', '\r']);
+});
+
+test('several questions end on the review screen with Submit', () => {
+  const qs = [{ options: opts('A', 'B') }, { multiSelect: true, options: opts('X', 'Y') }];
+  assert.deepEqual(questionKeys(qs, [{ picks: [0] }, { picks: [1] }]), ['1', '2', '\x1b[B'.repeat(3), '\r', '1']);
+  assert.equal(questionAnswered(qs, [{ picks: [0] }, {}]), false);
+  assert.equal(questionAnswered(qs, [{ picks: [0] }, { other: 'z' }]), true);
 });

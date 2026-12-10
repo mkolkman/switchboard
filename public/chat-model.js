@@ -69,7 +69,7 @@
    * The conversation as messages:
    *   { role: 'user', uuid, at, text }
    *   { role: 'claude', uuid, at, lastAt, anchor, parts: [{ kind: 'text', text } | { kind: 'tools', tools: [{ name, summary }] }
-   *     | { kind: 'question', id, questions: [{ question, options }], answer }] }
+   *     | { kind: 'question', id, questions: [{ question, header, multiSelect, options: [{ label, description }] }], answer }] }
    * A question is Claude asking the user (AskUserQuestion); answer is what they picked, once they did.
    * anchor is the uuid of the reply's last assistant entry: where a thread branches off.
    */
@@ -115,7 +115,8 @@
           reply.parts.push({ kind: 'text', text: block.text.trim(), final: entry.message.stop_reason === 'end_turn' });
         } else if (block.type === 'tool_use' && block.name === 'AskUserQuestion') {
           const q = { kind: 'question', id: block.id, answer: null, questions: ((block.input && block.input.questions) || []).map(x => ({
-            question: String(x.question || ''), options: (x.options || []).map(o => String(o.label || '')).filter(Boolean),
+            question: String(x.question || ''), header: String(x.header || ''), multiSelect: !!x.multiSelect,
+            options: (x.options || []).filter(o => o && o.label).map(o => ({ label: String(o.label), description: String(o.description || '') })),
           })) };
           if (block.id) questions.set(block.id, q);
           reply.parts.push(q);
@@ -201,7 +202,45 @@
     return map;
   }
 
-  const api = { chatMessages, promptText, toolSummary, toolsLabel, replyLayout, foldLabel, threadOwnEntries, threadsByAnchor };
+  /**
+   * The keys that answer an AskUserQuestion in Claude Code's terminal menu,
+   * one chunk per write. answers[i] is { picks: [option index], other: text }.
+   * Measured against the menu: a digit picks an option (and moves on) in a
+   * single-select question and toggles it in a multi-select one; the digit
+   * after the last option is "Type something else", which takes typed text.
+   * A multi-select question ends on Next / Submit below that, reached with ↓.
+   * With more than one question a review screen follows: 1 submits.
+   */
+  function questionKeys(questions, answers) {
+    const keys = [];
+    (questions || []).forEach((q, i) => {
+      const a = (answers && answers[i]) || {};
+      const n = q.options.length;
+      const other = String(a.other || '').replace(/[\x00-\x1f\x7f]+/g, ' ').trim();
+      const picks = [...new Set(a.picks || [])].filter(k => k >= 0 && k < n).sort((x, y) => x - y);
+      if (!q.multiSelect) {
+        if (other) keys.push(String(n + 1), other, '\r');
+        else keys.push(String((picks[0] ?? 0) + 1));
+        return;
+      }
+      for (const k of picks) keys.push(String(k + 1));
+      if (other) keys.push(String(n + 1), other);
+      // The cursor stays on the first option, or sits on the typed one.
+      keys.push('\x1b[B'.repeat(other ? 1 : n + 1), '\r');
+    });
+    if ((questions || []).length > 1) keys.push('1');
+    return keys;
+  }
+
+  /** Whether every question has an answer to send. */
+  function questionAnswered(questions, answers) {
+    return (questions || []).every((q, i) => {
+      const a = (answers && answers[i]) || {};
+      return (a.picks && a.picks.length > 0) || !!String(a.other || '').trim();
+    });
+  }
+
+  const api = { questionKeys, questionAnswered, chatMessages, promptText, toolSummary, toolsLabel, replyLayout, foldLabel, threadOwnEntries, threadsByAnchor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else Object.assign(root, api);
 })(typeof window !== 'undefined' ? window : globalThis);

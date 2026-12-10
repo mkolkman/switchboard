@@ -185,12 +185,127 @@ function chatToolsHtml(tools, key) {
   return `<details class="chat-tools" ${chatFoldAttrs(key)}><summary>${escapeHtml(toolsLabel(tools))}</summary>${items}</details>`;
 }
 
+// --- Questions (AskUserQuestion) ---
+
+const chatLiveQuestions = new Map();  // question id → session waiting on it
+const chatQuestionParts = new Map();  // question id → its part, for the click handlers
+const chatQuestionDrafts = new Map(); // question id → [{ picks, other }] per question
+const chatQuestionSent = new Set();
+
+/** The question a running session waits on: its last reply's, unanswered. */
+function chatLiveQuestion(id) {
+  const last = chatState.transcripts.get(id)?.messages?.at(-1);
+  if (!last || last.role !== 'claude' || last.closed || !chatIsRunning(id)) return null;
+  const q = [...last.parts].reverse().find(p => p.kind === 'question');
+  return q && !q.answer && !q.skipped ? q : null;
+}
+
+function chatQuestionDraft(p) {
+  if (!chatQuestionDrafts.has(p.id)) chatQuestionDrafts.set(p.id, p.questions.map(() => ({ picks: [], other: '' })));
+  return chatQuestionDrafts.get(p.id);
+}
+
+/** One question with nothing else to pick: a click answers it right away. */
+const chatQuestionInstant = (p) => p.questions.length === 1 && !p.questions[0].multiSelect;
+
 function chatQuestionHtml(p) {
-  const qs = p.questions.map(q => `<div class="chat-q">${escapeHtml(q.question)}${q.options.length ? `<div class="chat-q-opts">${q.options.map(o => `<span>${escapeHtml(o)}</span>`).join('')}</div>` : ''}</div>`).join('');
-  const answer = p.answer ? `<div class="chat-q-answer"><span>You answered</span> ${escapeHtml(p.answer)}</div>`
-    : p.skipped ? '<div class="chat-q-answer chat-q-answer--skipped">Not answered: you wrote a message instead.</div>'
-    : '<div class="chat-q-answer chat-q-answer--open">Waiting for your answer: open the terminal to pick one.</div>';
-  return `<div class="chat-question"><div class="chat-q-h">Question for you</div>${qs}${answer}</div>`;
+  chatQuestionParts.set(p.id, p);
+  const sent = chatQuestionSent.has(p.id);
+  const live = chatLiveQuestions.has(p.id) && !sent;
+  const answers = chatQuestionDraft(p);
+  const picked = new Set(String(p.answer || '').split(' · '));
+  const qs = p.questions.map((q, qi) => {
+    const a = answers[qi];
+    const opts = q.options.map((o, oi) => {
+      const on = live || sent ? a.picks.includes(oi) : picked.has(o.label);
+      const mark = q.multiSelect ? `<span class="chat-q-check">${on ? '✓' : ''}</span>` : `<span class="chat-q-num">${oi + 1}</span>`;
+      const inner = `${mark}<span class="chat-q-body"><span class="chat-q-label">${escapeHtml(o.label)}</span>${o.description ? `<span class="chat-q-desc">${escapeHtml(o.description)}</span>` : ''}</span>`;
+      return live
+        ? `<button type="button" class="chat-q-opt is-live${on ? ' is-on' : ''}" data-q-opt="${qi}:${oi}">${inner}</button>`
+        : `<div class="chat-q-opt${on ? ' is-on' : ''}">${inner}</div>`;
+    }).join('');
+    const other = live
+      ? `<label class="chat-q-opt chat-q-opt--other${a.other.trim() ? ' is-on' : ''}"><span class="chat-q-num">${q.options.length + 1}</span><input type="text" data-q-other="${qi}" value="${chatAttr(a.other)}" placeholder="Type something else…"></label>`
+      : '';
+    return `<div class="chat-q">
+      ${q.header ? `<span class="chat-q-chip">${escapeHtml(q.header)}</span>` : ''}
+      <div class="chat-q-text">${escapeHtml(q.question)}${q.multiSelect ? ' <span class="chat-q-multi">pick one or more</span>' : ''}</div>
+      <div class="chat-q-opts">${opts}${other}</div>
+    </div>`;
+  }).join('');
+  let foot;
+  if (p.answer) foot = `<div class="chat-q-answer"><span>You answered</span> ${escapeHtml(p.answer)}</div>`;
+  else if (p.skipped) foot = '<div class="chat-q-answer chat-q-answer--skipped">Not answered: you wrote a message instead.</div>';
+  else if (sent) foot = '<div class="chat-q-answer chat-q-answer--open">Sending your answer…</div>';
+  else if (!live) foot = '<div class="chat-q-answer chat-q-answer--skipped">Not answered: the session is not running.</div>';
+  else if (chatQuestionInstant(p)) foot = '<div class="chat-q-hint">Click an answer, or type your own and press Enter.</div>';
+  else {
+    const ready = questionAnswered(p.questions, answers);
+    foot = `<div class="chat-q-foot"><button type="button" class="chat-q-send" data-q-send ${ready ? '' : 'disabled'}>Send answer${p.questions.length > 1 ? 's' : ''}</button></div>`;
+  }
+  return `<div class="chat-question" data-question="${chatAttr(p.id)}"><div class="chat-q-h">Question for you</div>${qs}${foot}</div>`;
+}
+
+/** Answers the question in the session's terminal menu, key by key. */
+async function chatAnswerQuestion(p) {
+  const sid = chatLiveQuestions.get(p.id);
+  const answers = chatQuestionDraft(p);
+  if (!sid || chatQuestionSent.has(p.id) || !questionAnswered(p.questions, answers)) return;
+  chatQuestionSent.add(p.id);
+  renderChatMain();
+  const session = chatSession(sid);
+  // Running in the daemon but without a terminal here (after a restart): attach first.
+  if (session && (!openSessions.has(sid) || openSessions.get(sid).closed)) {
+    await openSession(session, undefined, { focus: false });
+    await new Promise(r => setTimeout(r, 400));
+  }
+  for (const keys of questionKeys(p.questions, answers)) {
+    window.api.sendInput(sid, keys);
+    await new Promise(r => setTimeout(r, 250));
+  }
+  // The transcript shows the answer once Claude has it; allow a retry if it never does.
+  setTimeout(() => { if (chatQuestionSent.delete(p.id)) renderChatMain(); }, 20000);
+}
+
+function chatBindQuestions() {
+  sessionChatEl.querySelectorAll('[data-q-opt]').forEach(btn => {
+    btn.onclick = () => {
+      const p = chatQuestionParts.get(btn.closest('[data-question]').dataset.question);
+      if (!p) return;
+      const [qi, oi] = btn.dataset.qOpt.split(':').map(Number);
+      const a = chatQuestionDraft(p)[qi];
+      if (p.questions[qi].multiSelect) a.picks = a.picks.includes(oi) ? a.picks.filter(x => x !== oi) : [...a.picks, oi];
+      else { a.picks = [oi]; a.other = ''; }
+      if (chatQuestionInstant(p)) chatAnswerQuestion(p);
+      else renderChatMain();
+    };
+  });
+  sessionChatEl.querySelectorAll('[data-q-other]').forEach(input => {
+    const box = input.closest('[data-question]');
+    const p = chatQuestionParts.get(box.dataset.question);
+    if (!p) return;
+    const qi = Number(input.dataset.qOther);
+    input.oninput = () => {
+      const a = chatQuestionDraft(p)[qi];
+      a.other = input.value;
+      // A single-select question has one answer: typed text replaces the pick.
+      if (!p.questions[qi].multiSelect && input.value.trim() && a.picks.length) {
+        a.picks = [];
+        box.querySelectorAll(`[data-q-opt^="${qi}:"]`).forEach(b => b.classList.remove('is-on'));
+      }
+      input.closest('.chat-q-opt').classList.toggle('is-on', !!input.value.trim());
+      const send = box.querySelector('[data-q-send]');
+      if (send) send.disabled = !questionAnswered(p.questions, chatQuestionDraft(p));
+    };
+    input.onkeydown = (e) => {
+      if (e.key !== 'Enter' || e.isComposing) return;
+      e.preventDefault();
+      chatAnswerQuestion(p);
+    };
+  });
+  sessionChatEl.querySelectorAll('[data-q-send]').forEach(btn => {
+    btn.onclick = () => { const p = chatQuestionParts.get(btn.closest('[data-question]').dataset.question); if (p) chatAnswerQuestion(p); };
+  });
 }
 
 /**
@@ -302,6 +417,8 @@ function chatSnapshot() {
   const snap = { drafts: {}, scroll: {} };
   sessionChatEl.querySelectorAll('.chat-composer').forEach(c => { snap.drafts[c.dataset.composer] = c.querySelector('textarea').value; });
   snap.focused = document.activeElement?.closest?.('#session-chat .chat-composer')?.dataset.composer || null;
+  const other = document.activeElement?.closest?.('#session-chat [data-q-other]');
+  if (other) snap.other = { q: other.closest('[data-question]').dataset.question, qi: other.dataset.qOther, pos: other.selectionStart };
   sessionChatEl.querySelectorAll('[data-scroll]').forEach(el => {
     snap.scroll[el.dataset.scroll] = { top: el.scrollTop, atEnd: el.scrollHeight - el.scrollTop - el.clientHeight < 40 };
   });
@@ -319,6 +436,11 @@ function renderChatMain({ scrollToEnd = false } = {}) {
   const id = session.sessionId;
   const t = chatState.transcripts.get(id);
   const threads = chatThreadsOf(id);
+  chatLiveQuestions.clear();
+  for (const sid of [id, chatState.thread?.sessionId].filter(Boolean)) {
+    const q = chatLiveQuestion(sid);
+    if (q) chatLiveQuestions.set(q.id, sid);
+  }
   const messages = t ? t.messages.map(m => chatMessageHtml(m, { threads })).join('') : '';
   const body = !t ? '<div class="chat-empty">Loading…</div>'
     : t.error ? `<div class="chat-empty">${escapeHtml(t.error)}</div>`
@@ -333,6 +455,11 @@ function renderChatMain({ scrollToEnd = false } = {}) {
     ${chatThreadPaneHtml(session)}`;
 
   chatBind(session);
+  chatBindQuestions();
+  if (snap.other) {
+    const el = [...sessionChatEl.querySelectorAll('[data-q-other]')].find(i => i.dataset.qOther === snap.other.qi && i.closest('[data-question]').dataset.question === snap.other.q);
+    if (el) { el.focus(); el.setSelectionRange(snap.other.pos, snap.other.pos); }
+  }
   sessionChatEl.querySelectorAll('.chat-composer').forEach(c => {
     const v = snap.drafts[c.dataset.composer];
     const ta = c.querySelector('textarea');
