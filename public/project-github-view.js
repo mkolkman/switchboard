@@ -1163,6 +1163,38 @@ function githubQueueStateHtml(pr) {
  * auto-merge and the merge button on the right. The right pair wraps as one, so in a
  * narrow panel the merge button never drops below auto-merge on its own.
  */
+/** An issue's state row: close it (done or not planned), or reopen it. */
+function githubIssueStateButtons(issue, state) {
+  const busy = state.busy === 'issue-state';
+  const btns = issue.state === 'CLOSED'
+    ? `<button type="button" class="ws-ghost ws-ghost--sm" data-issue-state="reopen" ${busy ? 'disabled' : ''} title="${escapeHtml(kbdTitle('Reopen this issue', 'mod+shift+x'))}">${busy ? 'Reopening…' : 'Reopen issue'}</button>`
+    : `<button type="button" class="ws-ghost ws-ghost--sm gh-close-pr" data-issue-state="NOT_PLANNED" ${busy ? 'disabled' : ''} title="Close it as not planned: won't do, duplicate or stale">Close as not planned</button>
+       <button type="button" class="ws-btn ws-btn--sm ws-btn--primary" data-issue-state="COMPLETED" ${busy ? 'disabled' : ''} title="${escapeHtml(kbdTitle('Close it as completed', 'mod+shift+x'))}" ${kbdAttrs('mod+shift+x')}>${busy ? 'Closing…' : 'Close issue'}</button>`;
+  return `<div class="gh-merge-row gh-issue-state-row"><div class="gh-merge-acts">${btns}</div></div>`;
+}
+
+/** Close (with a reason) or reopen the issue in the panel; used by its buttons and ⇧⌘X. */
+async function setGithubPanelIssueState(project, action) {
+  const state = githubTabState(project.id);
+  const detail = state.details.get(selectedDetailKey(state));
+  if (!detail || detail.error || detail.kind !== 'issue' || state.busy) return false;
+  const reopen = action === 'reopen' || (action === 'toggle' && detail.state === 'CLOSED');
+  const reason = action === 'NOT_PLANNED' ? 'NOT_PLANNED' : 'COMPLETED';
+  state.busy = 'issue-state';
+  paintGithubPanel(project);
+  const result = await window.api.setGithubIssueClosed(githubTarget(`${detail.repo}#${detail.number}`), !reopen, reason);
+  state.busy = null;
+  state.notice = result?.error ? { kind: 'bad', text: result.error }
+    : { kind: 'ok', text: reopen ? 'Reopened.' : reason === 'NOT_PLANNED' ? 'Closed as not planned.' : 'Closed.' };
+  await loadGithubDetail(project, { quiet: true });
+  for (const ref of project.githubRefs || []) loadGithubTracker(project, ref, { force: true });
+  // Lists that show issues read the new state: the GitHub tab and the Todo tab.
+  if (project.isGithubView && typeof loadGithubView === 'function') loadGithubView({ quiet: true });
+  if (!result?.error && typeof loadTodoView === 'function') loadTodoView({ quiet: true, rotate: false });
+  paintGithubPanel(project);
+  return true;
+}
+
 function githubMergeButtons(pr, state) {
   if (pr.state !== 'OPEN') return '';
   const method = state.mergeMethod && pr.mergeMethods.includes(state.mergeMethod) ? state.mergeMethod : pr.mergeMethods[0];
@@ -1844,6 +1876,7 @@ function paintGithubPanel(project, { resetScroll = false } = {}) {
       <div class="gh-sec gh-pr-head">
         <div class="gh-pr-meta"><span class="gh-pr-ref">${escapeHtml(githubRepoName(detail.repo))}#${detail.number}</span><span>Opened by <span class="gh-who">${escapeHtml(detail.author)}</span> ${escapeHtml(githubAgo(detail.createdAt))}</span>${(item.pullRequests || []).length ? '' : '<span>no pull request yet</span>'}</div>
         ${githubDescriptionHtml(detail, state)}
+        ${githubIssueStateButtons(detail, state)}
       </div>
       ${githubDepsSection(item, state)}
       ${githubTimeline(detail, state)}`;
@@ -1909,6 +1942,9 @@ function paintGithubPanel(project, { resetScroll = false } = {}) {
     };
   });
   if (detail && !detail.error) bindGithubPanelComments(project, panel, detail);
+  panel.querySelectorAll('[data-issue-state]').forEach(btn => {
+    btn.onclick = () => setGithubPanelIssueState(project, btn.dataset.issueState);
+  });
   panel.querySelectorAll('.gh-thread').forEach(t => {
     // Only a choice that differs from the default is kept, so a thread
     // resolved later still folds shut (toggle also fires on first paint).

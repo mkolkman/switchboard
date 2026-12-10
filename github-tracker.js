@@ -1291,9 +1291,12 @@ async function issueNode(owner, repo, number) {
 }
 
 /** Tick (close as completed) or untick (reopen) a todo. */
-async function setIssueClosed(owner, repo, number, closed) {
+const CLOSE_REASONS = new Set(['COMPLETED', 'NOT_PLANNED']);
+
+async function setIssueClosed(owner, repo, number, closed, reason = 'COMPLETED') {
   const { id } = await issueNode(owner, repo, number);
-  if (closed) await graphql('mutation($id: ID!) { closeIssue(input: { issueId: $id, stateReason: COMPLETED }) { issue { state } } }', { id });
+  const why = CLOSE_REASONS.has(reason) ? reason : 'COMPLETED';
+  if (closed) await graphql(`mutation($id: ID!) { closeIssue(input: { issueId: $id, stateReason: ${why} }) { issue { state } } }`, { id });
   else await graphql('mutation($id: ID!) { reopenIssue(input: { issueId: $id }) { issue { state } } }', { id });
   cache.clear();
   return { ok: true };

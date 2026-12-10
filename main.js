@@ -899,7 +899,7 @@ ipcMain.handle('github-rerun-checks', (_e, t, spec) => githubTracker.asResult(gi
 ipcMain.handle('github-submit-review', (_e, t, spec) => githubTracker.asResult(githubTracker.submitReview(...ghTarget(t), { event: String(spec?.event || ''), body: String(spec?.body || ''), headOid: spec?.headOid ? String(spec.headOid) : null })));
 ipcMain.handle('github-set-pr-type', (_e, t, type) => githubTracker.asResult(githubTracker.setPrType(...ghTarget(t), String(type || ''))));
 // A GitHub-backed project writes its todos and plan back to GitHub.
-ipcMain.handle('github-set-issue-closed', (_e, t, closed) => githubTracker.asResult(githubTracker.setIssueClosed(...ghTarget(t), !!closed)));
+ipcMain.handle('github-set-issue-closed', (_e, t, closed, reason) => githubTracker.asResult(githubTracker.setIssueClosed(...ghTarget(t), !!closed, String(reason || 'COMPLETED'))));
 ipcMain.handle('github-rename-issue', (_e, t, title) => githubTracker.asResult(githubTracker.renameIssue(...ghTarget(t), String(title || ''))));
 ipcMain.handle('github-create-todo', (_e, ref, spec) => githubTracker.asResult(githubTracker.createTodo(String(ref || ''), spec || {})));
 ipcMain.handle('github-update-plan', (_e, ref, body, expected) => githubTracker.asResult(githubTracker.updatePlan(String(ref || ''), String(body ?? ''), expected || null)));

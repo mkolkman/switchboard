@@ -43,6 +43,9 @@
       ['mod+shift+t', 'Reply in a thread on Claude\'s latest reply'],
       ['esc', 'Close the thread'],
     ] },
+    { group: 'GitHub', items: [
+      ['mod+shift+x', 'Close the open issue as completed, or reopen it'],
+    ] },
     { group: 'Hints', items: [
       ['mod', 'Hold ⌘ for a moment to see the shortcut on buttons and tabs'],
     ] },
@@ -241,6 +244,9 @@
     }
     if (e.shiftKey && code === 'KeyF') { if (focusFilter()) stop(); return; }
     if (!e.shiftKey && code === 'KeyI' && !inEditor(e.target)) { if (focusMessageBox()) stop(); return; }
+    if (e.shiftKey && code === 'KeyX' && typeof activeTab !== 'undefined' && activeTab === 'github' && typeof setGithubPanelIssueState === 'function') {
+      stop(); setGithubPanelIssueState(GITHUB_VIEW_PROJECT, 'toggle'); return;
+    }
     if (e.shiftKey && code === 'KeyT' && typeof isChatMode === 'function' && isChatMode() && document.getElementById('session-chat')?.offsetParent) {
       stop(); replyInThreadToLatest(); return;
     }

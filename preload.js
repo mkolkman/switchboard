@@ -162,7 +162,7 @@ contextBridge.exposeInMainWorld('api', {
   rerunGithubChecks: (target, spec) => ipcRenderer.invoke('github-rerun-checks', target, spec),
   mergeGithubPullRequest: (target, opts) => ipcRenderer.invoke('github-merge', target, opts),
   closeGithubPullRequest: (target) => ipcRenderer.invoke('github-close-pr', target),
-  setGithubIssueClosed: (target, closed) => ipcRenderer.invoke('github-set-issue-closed', target, closed),
+  setGithubIssueClosed: (target, closed, reason) => ipcRenderer.invoke('github-set-issue-closed', target, closed, reason),
   renameGithubIssue: (target, title) => ipcRenderer.invoke('github-rename-issue', target, title),
   createGithubTodo: (ref, spec) => ipcRenderer.invoke('github-create-todo', ref, spec),
   updateGithubPlan: (ref, body, expectedUpdatedAt) => ipcRenderer.invoke('github-update-plan', ref, body, expectedUpdatedAt),
