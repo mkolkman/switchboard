@@ -8777,3 +8777,21 @@ body.kbd-reveal [data-kbd]::after {
 .fav-sec::after { content: ''; display: block; height: 1px; background: rgba(255,255,255,0.06); margin-top: 6px; }
 .fav-sec .project-sessions { margin: 0 -10px; }
 .fav-toggle svg + span { color: #d9b45a; }
+
+/* Thread pane: a fixed column; its bubbles fill the width instead of fitting their text. */
+.chat-pane--main { min-width: 360px; }
+.chat-pane--thread { flex-shrink: 0; }
+.chat-pane--thread .chat-msg-main { flex: 1; max-width: none; }
+.chat-pane--thread .chat-msg { padding: 5px 14px; }
+.chat-pane--thread .chat-actions { right: 16px; }
+
+/* Chat scrollbars in the app's thin dark style. */
+.chat-body::-webkit-scrollbar, .chat-composer textarea::-webkit-scrollbar { width: 6px; }
+.chat-text pre::-webkit-scrollbar, .chat-steps-body::-webkit-scrollbar { height: 6px; width: 6px; }
+.chat-body::-webkit-scrollbar-track, .chat-composer textarea::-webkit-scrollbar-track,
+.chat-text pre::-webkit-scrollbar-track, .chat-steps-body::-webkit-scrollbar-track { background: transparent; }
+.chat-body::-webkit-scrollbar-thumb, .chat-composer textarea::-webkit-scrollbar-thumb,
+.chat-text pre::-webkit-scrollbar-thumb, .chat-steps-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.08); border-radius: 3px; }
+.chat-body::-webkit-scrollbar-thumb:hover, .chat-composer textarea::-webkit-scrollbar-thumb:hover,
+.chat-text pre::-webkit-scrollbar-thumb:hover, .chat-steps-body::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.16); }
+.chat-body::-webkit-scrollbar-corner, .chat-text pre::-webkit-scrollbar-corner { background: transparent; }
