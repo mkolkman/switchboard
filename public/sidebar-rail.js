@@ -21,7 +21,7 @@
 
 const sidebarRail = document.getElementById('sidebar-rail');
 const SIDEBAR_RAIL_LIMIT = 40;
-const SIDEBAR_RAIL_TABS = ['todo', 'sessions', 'projects', 'github', 'grafana', 'helpscout', 'plans', 'memory', 'stats'];
+const SIDEBAR_RAIL_TABS = ['todo', 'sessions', 'chat', 'projects', 'github', 'grafana', 'helpscout', 'plans', 'memory', 'stats'];
 // The mode menu follows the order picked in Global settings (app.js sidebarTabOrder).
 const railTabOrder = () => (typeof sidebarTabOrder === 'function' ? sidebarTabOrder() : SIDEBAR_RAIL_TABS);
 

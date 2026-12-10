@@ -394,3 +394,15 @@ test('backgroundJobId: a live background session in the register gives its job i
     assert.equal(claude.backgroundJobId('bg-live', { dir: path.join(dir, 'missing'), alive }), null);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a resumed session can get its next prompt (Chat tab)', () => {
+  assert.deepEqual(
+    claude.buildLaunchArgs({ sessionId: 'abc', isNew: false, options: { resumePrompt: '-hi' } }),
+    ['--resume', 'abc', '--', '-hi']
+  );
+  // A new session ignores it; it has initialPrompt for that.
+  assert.deepEqual(
+    claude.buildLaunchArgs({ sessionId: 'abc', isNew: true, options: { resumePrompt: 'hi' } }),
+    ['--session-id', 'abc']
+  );
+});

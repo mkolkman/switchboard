@@ -288,6 +288,10 @@ db.exec(`
   // What started the session without the user, e.g. 'Auto-fix'. The sidebar
   // files these under "Automatic" at the bottom.
   if (!cols.has('autoStart')) db.exec('ALTER TABLE session_meta ADD COLUMN autoStart TEXT');
+  // A thread in the Chat tab: a copy of another session up to one of its
+  // replies (threadAt, a message uuid), continued on its own.
+  if (!cols.has('threadParent')) db.exec('ALTER TABLE session_meta ADD COLUMN threadParent TEXT');
+  if (!cols.has('threadAt')) db.exec('ALTER TABLE session_meta ADD COLUMN threadAt TEXT');
 }
 {
   // Where a project's sessions start by default (null = the project folder).
@@ -505,6 +509,10 @@ const stmts = {
   autoStartSet: db.prepare(`
     INSERT INTO session_meta (sessionId, autoStart) VALUES (?, ?)
     ON CONFLICT(sessionId) DO UPDATE SET autoStart = excluded.autoStart
+  `),
+  threadSet: db.prepare(`
+    INSERT INTO session_meta (sessionId, threadParent, threadAt) VALUES (?, ?, ?)
+    ON CONFLICT(sessionId) DO UPDATE SET threadParent = excluded.threadParent, threadAt = excluded.threadAt
   `),
   scheduleLinkClear: db.prepare('UPDATE session_meta SET scheduleId = NULL, scheduledAt = NULL WHERE scheduleId = ?'),
   // Session ↔ project assignment lives on session_meta so it survives cache
@@ -962,6 +970,11 @@ function recordAutoStart(sessionId, source) {
   stmts.autoStartSet.run(sessionId, source);
 }
 
+/** A thread of parentId, branched off after its message atUuid (Chat tab). */
+function recordThread(sessionId, parentId, atUuid) {
+  stmts.threadSet.run(sessionId, parentId, atUuid);
+}
+
 function rekeyScheduleSession(fromId, toId) {
   rekeyScheduleSessionTx(fromId, toId);
 }
@@ -1004,7 +1017,7 @@ module.exports = {
   listProjectFolders, listAllProjectFolders, upsertProjectFolder, deleteProjectFolder,
   listSchedules, listSchedulesByProject, getSchedule, insertSchedule, updateSchedule, deleteSchedule,
   getImportedScheduleFiles, importLegacySchedule,
-  recordScheduleRun, rekeyScheduleSession, recordAutoStart,
+  recordScheduleRun, rekeyScheduleSession, recordAutoStart, recordThread,
   setSessionAssignment, copySessionAssignment, moveSessionAssignment,
   insertPlanLink, listPlanLinks, rekeyPlanLinks, addSessionLink, listSessionLinks, rekeySessionLinks,
   closeDb,

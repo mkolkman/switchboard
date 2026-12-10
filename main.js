@@ -1847,6 +1847,46 @@ ipcMain.handle('read-session-jsonl', (_event, sessionId) => {
   }
 });
 
+// --- Chat tab ---
+
+// Size and mtime per transcript, so the Chat tab reads a conversation again
+// only when it changed.
+ipcMain.handle('chat-transcript-stamps', (_event, sessionIds) => {
+  const out = {};
+  for (const id of Array.isArray(sessionIds) ? sessionIds.slice(0, 200) : []) {
+    const row = getCachedSession(id);
+    if (!row) continue;
+    try {
+      const st = fs.statSync(transcriptPath(row));
+      out[id] = `${st.size}:${st.mtimeMs}`;
+    } catch {}
+  }
+  return out;
+});
+
+// A thread: the parent's conversation up to one reply, as a session of its own
+// (chat-thread.js). The renderer resumes it with the thread's first message.
+ipcMain.handle('chat-start-thread', (_event, parentId, atUuid) => {
+  const row = getCachedSession(parentId);
+  if (!row) return { error: 'Session not found' };
+  if ((row.runtime || DEFAULT_HARNESS) !== 'claude') return { error: 'Threads work for Claude sessions only' };
+  if (typeof atUuid !== 'string' || !/^[0-9a-f-]{36}$/i.test(atUuid)) return { error: 'Invalid message' };
+  try {
+    const { sessionId } = require('./chat-thread').createThreadTranscript(transcriptPath(row), atUuid);
+    dbModule.recordThread(sessionId, parentId, atUuid);
+    copySessionAssignment(parentId, sessionId); // a thread stays in the parent's project
+    refreshFolder(row.folder);
+    // Indexing archives copies of test and headless (claude -p) sessions on
+    // sight; a thread the user just started is neither.
+    setArchived(sessionId, 0);
+    notifyRendererProjectsChanged('session');
+    return { ok: true, sessionId };
+  } catch (err) {
+    log.error('[chat] thread failed', err);
+    return { error: err.message };
+  }
+});
+
 ipcMain.handle('get-session-last-message', (_event, sessionId) => {
   const row = getCachedSession(sessionId);
   if (!row) return { error: 'Session not found in cache' };

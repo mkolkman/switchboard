@@ -504,6 +504,10 @@ function buildLaunchArgs({ sessionId, isNew, options }) {
   // as a flag. Main puts its own flags before the "--" (see withLaunchFlags).
   if (isNew && !options?.forkFrom && options?.initialPrompt) {
     args.push('--', String(options.initialPrompt));
+  } else if (!isNew && !options?.forkFrom && options?.resumePrompt) {
+    // A message sent from the Chat tab to a session that was not running: it
+    // resumes and gets the message as its next prompt.
+    args.push('--', String(options.resumePrompt));
   }
 
   return args;

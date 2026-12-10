@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld('api', {
   search: (type, query, titleOnly) => ipcRenderer.invoke('search', type, query, titleOnly),
   searchSessionIds: (query, sessionIds) => ipcRenderer.invoke('search-session-ids', query, sessionIds),
   readSessionJsonl: (sessionId) => ipcRenderer.invoke('read-session-jsonl', sessionId),
+  chatTranscriptStamps: (sessionIds) => ipcRenderer.invoke('chat-transcript-stamps', sessionIds),
+  chatStartThread: (parentId, atUuid) => ipcRenderer.invoke('chat-start-thread', parentId, atUuid),
   getSessionLastMessage: (sessionId) => ipcRenderer.invoke('get-session-last-message', sessionId),
   getSessionGlance: (sessionId) => ipcRenderer.invoke('get-session-glance', sessionId),
   getSessionLinks: () => ipcRenderer.invoke('session-links'),

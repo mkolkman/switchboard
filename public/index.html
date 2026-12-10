@@ -29,6 +29,7 @@
       <div id="sidebar-tabs">
         <button class="sidebar-tab" data-tab="todo" title="Todo: your todo list from Notion, linked to the plans"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="6" height="6" rx="1"/><path d="m4.5 16 1.5 1.5 3-3"/><path d="M13 7h8"/><path d="M13 16h8"/></svg></button>
         <button class="sidebar-tab active" data-tab="sessions" title="Sessions: every CLI session in the sidebar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/><path d="m8 10 2 2-2 2"/><path d="M13 14h3"/></svg></button>
+        <button class="sidebar-tab" data-tab="chat" title="Chat: your sessions as conversations, with threads"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8"/><path d="M8 13h5"/></svg></button>
         <button class="sidebar-tab" data-tab="projects" title="Projects: work grouped into projects"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="7" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg></button>
         <button class="sidebar-tab" data-tab="github" title="GitHub: your pull requests and the ones waiting for your review"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M6 9v12"/></svg></button>
         <button class="sidebar-tab" data-tab="grafana" title="Production: what runs in production per product, how it fares, and what comes next"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 15 4-5 3 3 5-7"/></svg></button>
@@ -62,6 +63,7 @@
     <div id="memory-content" style="display:none;"></div>
     <div id="github-content" style="display:none;"></div>
     <div id="todo-content" style="display:none;"></div>
+    <div id="chat-content" style="display:none;"></div>
     <div id="helpscout-content" style="display:none;"></div>
     <div id="grafana-content" style="display:none;"></div>
     <div id="sidebar-footer">
@@ -85,6 +87,7 @@
     <div id="project-viewer" style="display:none;"></div>
     <div id="github-viewer" style="display:none;"></div>
     <div id="todo-viewer" style="display:none;"></div>
+    <div id="chat-viewer" style="display:none;"></div>
     <div id="helpscout-viewer" style="display:none;"></div>
     <div id="grafana-viewer" style="display:none;"></div>
     <div id="project-strip" style="display:none;"></div>
@@ -189,6 +192,8 @@
   <script src="github-autofix.js"></script>
   <script src="github-autofix-monitor.js"></script>
   <script src="todo-view.js"></script>
+  <script src="chat-model.js"></script>
+  <script src="chat-view.js"></script>
   <script src="helpscout-new.js"></script>
   <script src="helpscout-compose.js"></script>
   <script src="helpscout-view.js"></script>

@@ -391,6 +391,9 @@ function buildProjectsFromCache(showArchived) {
       scheduledAt: meta?.scheduledAt || null,
       // Started without the user (the PR auto-fix monitor): what started it.
       autoStart: meta?.autoStart || null,
+      // A thread in the Chat tab: the session it branched off and after which message.
+      threadParent: meta?.threadParent || null,
+      threadAt: meta?.threadAt || null,
     };
     if (!showArchived && s.archived) continue;
     if (!projectMap.has(row.projectPath)) {
