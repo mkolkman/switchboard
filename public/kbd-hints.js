@@ -14,7 +14,7 @@
   const MODS = [['ctrl', '⌃'], ['alt', '⌥'], ['shift', '⇧'], ['mod', '⌘']];
   const KEYS = {
     esc: '⎋', escape: '⎋', enter: '↵', return: '↵', tab: '⇥', space: 'Space', backspace: '⌫', delete: '⌦',
-    up: '↑', down: '↓', left: '←', right: '→', pageup: '⇞', pagedown: '⇟', home: '↖', end: '↘',
+    slash: '/', up: '↑', down: '↓', left: '←', right: '→', pageup: '⇞', pagedown: '⇟', home: '↖', end: '↘',
   };
   const ALIASES = { cmd: 'mod', meta: 'mod', option: 'alt', opt: 'alt', control: 'ctrl' };
 

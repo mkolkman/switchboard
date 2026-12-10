@@ -46,3 +46,51 @@ test('threads: own entries after the anchor, grouped per anchor', () => {
   ], 'p');
   assert.deepEqual(map.get('x').map(s => s.sessionId), ['t1', 't2']);
 });
+
+const { replyLayout, foldLabel } = require('../public/chat-model');
+
+test('a finished reply shows its last message and folds the steps before it', () => {
+  const parts = [
+    { kind: 'text', text: 'Let me look.' },
+    { kind: 'tools', tools: [{ name: 'Read', summary: 'a.js' }, { name: 'Bash', summary: 'ls' }] },
+    { kind: 'text', text: 'Found it, fixing.' },
+    { kind: 'tools', tools: [{ name: 'Edit', summary: 'a.js' }] },
+    { kind: 'text', text: 'Done: fixed a.js.' },
+  ];
+  const layout = replyLayout(parts);
+  assert.deepEqual(layout.map(b => b.kind), ['fold', 'part']);
+  assert.equal(layout[1].part.text, 'Done: fixed a.js.');
+  assert.equal(foldLabel(layout[0]), '2 messages · 3 tool calls: 1 Read, 1 Bash, 1 Edit');
+});
+
+test('questions stay open between folds; a reply still working has no final message', () => {
+  const q = { kind: 'question', questions: [{ question: 'Which?', options: ['A', 'B'] }], answer: null };
+  const layout = replyLayout([{ kind: 'text', text: 'Thinking.' }, q, { kind: 'tools', tools: [{ name: 'Read', summary: '' }] }]);
+  assert.deepEqual(layout.map(b => b.kind), ['fold', 'part', 'fold']);
+  assert.equal(layout[1].part, q);
+});
+
+test('an AskUserQuestion becomes a question with the answer the user picked', () => {
+  const entries = [
+    { type: 'user', uuid: 'u1', message: { content: 'go' } },
+    { type: 'assistant', uuid: 'a1', message: { content: [{ type: 'tool_use', id: 't1', name: 'AskUserQuestion', input: { questions: [{ question: 'Which colour?', options: [{ label: 'Red' }, { label: 'Blue' }] }] } }] } },
+    { type: 'user', uuid: 'r1', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'User has answered your questions: "Which colour?"="Blue". You can now continue.' }] } },
+    { type: 'assistant', uuid: 'a2', message: { content: [{ type: 'text', text: 'Blue it is.' }] } },
+  ];
+  const [, reply] = chatMessages(entries);
+  assert.equal(reply.parts[0].kind, 'question');
+  assert.deepEqual(reply.parts[0].questions[0].options, ['Red', 'Blue']);
+  assert.equal(reply.parts[0].answer, 'Blue');
+  assert.equal(reply.parts[1].text, 'Blue it is.');
+});
+
+test('a dismissed question has no answer', () => {
+  const entries = [
+    { type: 'user', uuid: 'u1', message: { content: 'go' } },
+    { type: 'assistant', uuid: 'a1', message: { content: [{ type: 'tool_use', id: 't1', name: 'AskUserQuestion', input: { questions: [{ question: 'Which?', options: [] }] } }] } },
+    { type: 'user', uuid: 'r1', message: { content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: "The user doesn't want to proceed with this tool use." }] } },
+  ];
+  const q = chatMessages(entries)[1].parts[0];
+  assert.equal(q.answer, null);
+  assert.equal(q.skipped, true);
+});

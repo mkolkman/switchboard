@@ -552,7 +552,7 @@ function renderHelpscoutViewList() {
       <span class="gh-muted">${status}</span>
       <button type="button" class="ws-ghost ws-ghost--sm" id="hsv-refresh" title="Read ${hsvAttr(helpscoutApp())} again">${PICONS.refresh(12)}</button></div>
     ${inbox ? `<div class="hsv-summary">${open.length} open ${open.length === 1 ? 'ticket' : 'tickets'}${oldest ? ` · oldest waiting ${escapeHtml(helpscoutWaitedFor(oldest))}` : ''}</div>` : ''}
-    ${canSearch ? `<div class="hsv-search"><input type="search" id="hsv-search" value="${hsvAttr(sr.q)}" placeholder="Search number, subject, customer, text" spellcheck="false"></div>` : ''}
+    ${canSearch ? `<div class="hsv-search"><input type="search" id="hsv-search" value="${hsvAttr(sr.q)}" placeholder="Search number, subject, customer, text  ${kbdLabel('mod+shift+f')}" spellcheck="false"></div>` : ''}
     ${mailboxes.length > 1 ? `<div class="hsv-mailboxes">${[{ id: null, name: 'All' }, ...mailboxes].map(m => `<button type="button" class="ws-ghost ws-ghost--sm${s.mailbox === m.id ? ' active' : ''}" data-mailbox="${m.id ?? ''}">${escapeHtml(m.name)}</button>`).join('')}</div>` : ''}
     ${s.error ? `<div class="ghv-empty gh-error">${escapeHtml(s.error)}</div>` : ''}
     ${results || groups}

@@ -68,14 +68,28 @@
   /**
    * The conversation as messages:
    *   { role: 'user', uuid, at, text }
-   *   { role: 'claude', uuid, at, lastAt, anchor, parts: [{ kind: 'text', text } | { kind: 'tools', tools: [{ name, summary }] }] }
+   *   { role: 'claude', uuid, at, lastAt, anchor, parts: [{ kind: 'text', text } | { kind: 'tools', tools: [{ name, summary }] }
+   *     | { kind: 'question', id, questions: [{ question, options }], answer }] }
+   * A question is Claude asking the user (AskUserQuestion); answer is what they picked, once they did.
    * anchor is the uuid of the reply's last assistant entry: where a thread branches off.
    */
   function chatMessages(entries) {
     const out = [];
     let reply = null;
+    const questions = new Map(); // tool_use id → its question part
     for (const entry of entries || []) {
       if (!entry || entry.isSidechain) continue;
+      if (entry.type === 'user' && hasToolResult(entry.message && entry.message.content)) {
+        for (const b of entry.message.content) {
+          const q = b && b.type === 'tool_result' && questions.get(b.tool_use_id);
+          if (!q) continue;
+          // Dismissed (the user typed a message instead): no answer to show.
+          const text = typeof b.content === 'string' ? b.content : textOf(b.content);
+          if (b.is_error || /^The user doesn't want to proceed/.test(text.trim())) q.skipped = true;
+          else q.answer = answerText(b.content);
+        }
+        continue;
+      }
       const prompt = promptText(entry);
       if (prompt !== null) {
         reply = null;
@@ -95,6 +109,12 @@
         if (!block) continue;
         if (block.type === 'text' && block.text && block.text.trim()) {
           reply.parts.push({ kind: 'text', text: block.text.trim() });
+        } else if (block.type === 'tool_use' && block.name === 'AskUserQuestion') {
+          const q = { kind: 'question', id: block.id, answer: null, questions: ((block.input && block.input.questions) || []).map(x => ({
+            question: String(x.question || ''), options: (x.options || []).map(o => String(o.label || '')).filter(Boolean),
+          })) };
+          if (block.id) questions.set(block.id, q);
+          reply.parts.push(q);
         } else if (block.type === 'tool_use') {
           const last = reply.parts[reply.parts.length - 1];
           const tool = { name: block.name || 'tool', summary: toolSummary(block.name, block.input) };
@@ -105,6 +125,45 @@
     }
     // A reply with nothing to show yet (only thinking) is left out.
     return out.filter(m => m.role === 'user' || m.parts.length);
+  }
+
+  /** The user's pick from an AskUserQuestion result, without the wrapper text. */
+  function answerText(content) {
+    const text = (typeof content === 'string' ? content : textOf(content)).trim();
+    const picks = [...text.matchAll(/"[^"]*"="([^"]*)"/g)].map(m => m[1]);
+    if (picks.length) return picks.join(' · ');
+    return clip(text.replace(/^User has answered your questions?:\s*/i, ''), 300);
+  }
+
+  /**
+   * How a reply shows: the questions to the user and the turn's last message
+   * stay open, every run of steps in between (Claude's updates, tool calls)
+   * becomes one fold. The last message only counts as final when nothing came
+   * after it; while Claude still works it is a step like the others.
+   * Returns [{ kind: 'part', part } | { kind: 'fold', parts, texts, tools }].
+   */
+  function replyLayout(parts) {
+    const list = parts || [];
+    const last = list.length - 1;
+    const finalAt = last >= 0 && list[last].kind === 'text' ? last : -1;
+    const out = [];
+    let fold = null;
+    list.forEach((p, i) => {
+      if (p.kind === 'question' || i === finalAt) { fold = null; out.push({ kind: 'part', part: p }); return; }
+      if (!fold) { fold = { kind: 'fold', parts: [], texts: 0, tools: [] }; out.push(fold); }
+      fold.parts.push(p);
+      if (p.kind === 'text') fold.texts++;
+      else fold.tools.push(...p.tools);
+    });
+    return out;
+  }
+
+  /** "2 messages · 12 tool calls: 4 Read, 3 Bash" for a fold. */
+  function foldLabel(fold) {
+    const bits = [];
+    if (fold.texts) bits.push(fold.texts === 1 ? '1 message' : `${fold.texts} messages`);
+    if (fold.tools.length) bits.push(toolsLabel(fold.tools));
+    return bits.join(' · ');
   }
 
   /** "12 tool calls: 4 Read, 3 Bash, …" for a run of tool calls. */
@@ -135,7 +194,7 @@
     return map;
   }
 
-  const api = { chatMessages, promptText, toolSummary, toolsLabel, threadOwnEntries, threadsByAnchor };
+  const api = { chatMessages, promptText, toolSummary, toolsLabel, replyLayout, foldLabel, threadOwnEntries, threadsByAnchor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else Object.assign(root, api);
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -173,11 +173,44 @@ function chatTime(iso) {
     : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-function chatPartsHtml(parts) {
-  return parts.map(p => {
-    if (p.kind === 'text') return `<div class="chat-text jsonl-text">${renderJsonlText(p.text)}</div>`;
-    const items = p.tools.map(t => `<div class="chat-tool"><span class="chat-tool-name">${escapeHtml(t.name)}</span> <span class="chat-tool-sum">${escapeHtml(t.summary)}</span></div>`).join('');
-    return `<details class="chat-tools"><summary>${escapeHtml(toolsLabel(p.tools))}</summary>${items}</details>`;
+// Folds the user opened, by key, so a re-render keeps them open.
+const chatOpenFolds = new Set();
+
+function chatFoldAttrs(key) {
+  return `data-fold-key="${chatAttr(key)}"${chatOpenFolds.has(key) ? ' open' : ''}`;
+}
+
+function chatToolsHtml(tools, key) {
+  const items = tools.map(t => `<div class="chat-tool"><span class="chat-tool-name">${escapeHtml(t.name)}</span> <span class="chat-tool-sum">${escapeHtml(t.summary)}</span></div>`).join('');
+  return `<details class="chat-tools" ${chatFoldAttrs(key)}><summary>${escapeHtml(toolsLabel(tools))}</summary>${items}</details>`;
+}
+
+function chatQuestionHtml(p) {
+  const qs = p.questions.map(q => `<div class="chat-q">${escapeHtml(q.question)}${q.options.length ? `<div class="chat-q-opts">${q.options.map(o => `<span>${escapeHtml(o)}</span>`).join('')}</div>` : ''}</div>`).join('');
+  const answer = p.answer ? `<div class="chat-q-answer"><span>You answered</span> ${escapeHtml(p.answer)}</div>`
+    : p.skipped ? '<div class="chat-q-answer chat-q-answer--skipped">Not answered: you wrote a message instead.</div>'
+    : '<div class="chat-q-answer chat-q-answer--open">Waiting for your answer: open the terminal to pick one.</div>';
+  return `<div class="chat-question"><div class="chat-q-h">Question for you</div>${qs}${answer}</div>`;
+}
+
+/**
+ * A reply: questions to the user and the turn's last message show, the steps
+ * in between fold into one line each (chat-model.js replyLayout).
+ */
+function chatPartsHtml(parts, msgKey = '') {
+  return replyLayout(parts).map((block, i) => {
+    if (block.kind === 'part') {
+      const p = block.part;
+      if (p.kind === 'question') return chatQuestionHtml(p);
+      if (p.kind === 'text') return `<div class="chat-text jsonl-text">${renderJsonlText(p.text)}</div>`;
+      return chatToolsHtml(p.tools, `${msgKey}:${i}`);
+    }
+    // Only tool calls: the familiar one-line fold, nothing nested.
+    if (!block.texts && block.parts.length === 1) return chatToolsHtml(block.parts[0].tools, `${msgKey}:${i}`);
+    const inner = block.parts.map((p, j) => p.kind === 'text'
+      ? `<div class="chat-text chat-text--step jsonl-text">${renderJsonlText(p.text)}</div>`
+      : chatToolsHtml(p.tools, `${msgKey}:${i}:${j}`)).join('');
+    return `<details class="chat-steps" ${chatFoldAttrs(`${msgKey}:${i}`)}><summary>${escapeHtml(foldLabel(block))}</summary><div class="chat-steps-body">${inner}</div></details>`;
   }).join('');
 }
 
@@ -189,7 +222,7 @@ function chatMessageHtml(m, { threads = null, inThread = false } = {}) {
   const name = m.role === 'user' ? 'You' : 'Claude';
   const body = m.role === 'user'
     ? `<div class="chat-text chat-text--user">${escapeHtml(m.text)}</div>`
-    : chatPartsHtml(m.parts);
+    : chatPartsHtml(m.parts, m.uuid);
   let threadLine = '';
   let actions = '';
   if (!inThread && m.role === 'claude') {
@@ -220,7 +253,7 @@ function chatMessageHtml(m, { threads = null, inThread = false } = {}) {
 
 function chatComposerHtml(key, placeholder) {
   return `<div class="chat-composer" data-composer="${key}">
-    <textarea rows="1" placeholder="${chatAttr(placeholder)}"></textarea>
+    <textarea rows="3" placeholder="${chatAttr(placeholder)}"></textarea>
     <button type="button" class="chat-send" title="${chatAttr(kbdTitle('Send. Shift+Enter for a new line.', 'enter'))}">Send</button>
   </div>`;
 }
@@ -320,11 +353,16 @@ function chatThreadButtons(id) {
 }
 
 function chatAutosize(ta) {
+  // Grows with the text up to 40% of the chat's height, then scrolls.
+  const max = Math.max(160, Math.round((sessionChatEl.clientHeight || 600) * 0.4));
   ta.style.height = 'auto';
-  ta.style.height = Math.min(ta.scrollHeight, 200) + 'px';
+  ta.style.height = Math.min(ta.scrollHeight, max) + 'px';
 }
 
 function chatBind(session) {
+  sessionChatEl.querySelectorAll('details[data-fold-key]').forEach(d => {
+    d.ontoggle = () => { if (d.open) chatOpenFolds.add(d.dataset.foldKey); else chatOpenFolds.delete(d.dataset.foldKey); };
+  });
   sessionChatEl.querySelectorAll('[data-open-terminal]').forEach(b => {
     b.onclick = () => chatOpenTerminal(b.dataset.openTerminal);
   });

@@ -429,6 +429,22 @@ function githubViewSection(title, hint, items, selectedKey, empty, { foldKey = n
     ${items === null || !open ? '' : items.length ? githubViewRows(items, selectedKey) : `<div class="ghv-empty">${escapeHtml(empty)}</div>`}</div>`;
 }
 
+/**
+ * Merged or closed, at the bottom as a folded line, the way the Sessions tab
+ * keeps Archived and Automatic: old PRs only show when you open it.
+ */
+function githubClosedSection(selectedKey) {
+  const s = githubViewState;
+  const open = githubViewFoldOpen('closed');
+  const filter = githubViewFilter();
+  const items = s.closed && filterActive(filter) ? s.closed.filter(i => prMatches(i, filter)) : s.closed;
+  const empty = filterActive(filter) ? 'Nothing matches.' : 'Nothing merged or closed yet.';
+  const body = items === null || !open ? '' : items.length ? githubViewRows(items, selectedKey) : `<div class="ghv-empty">${escapeHtml(empty)}</div>`;
+  return `<div class="ghv-closed-sec">
+    <button type="button" class="archived-toggle${open ? ' open' : ''}" data-fold="closed" title="The latest pull requests you opened, or whose review was asked of you or done by you, that are merged or closed"><svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg><span>Merged or closed</span><b>${items ? items.length : ''}</b></button>
+    ${body}</div>`;
+}
+
 // Each section folds; open or shut is remembered per section. Merged or
 // closed starts shut, the open ones open.
 function githubViewFoldOpen(key) {
@@ -440,7 +456,7 @@ function githubViewFoldOpen(key) {
 
 function toggleGithubViewFold(key) {
   // While filtering the section may show open only because it has matches: fold what you see.
-  const shown = !!githubViewContent?.querySelector(`[data-fold="${key}"] .ghv-fold:not(.shut)`);
+  const shown = !!githubViewContent?.querySelector(`[data-fold="${key}"] .ghv-fold:not(.shut), [data-fold="${key}"].open`);
   githubViewState.foldedByHand.add(key);
   try {
     const saved = JSON.parse(localStorage.getItem(GITHUB_VIEW_FOLDS_KEY) || '{}');
@@ -465,7 +481,7 @@ function renderGithubViewList() {
     ${githubViewSection('Review requested', 'Open pull requests that ask for your review', s.review, selectedKey, 'Nothing waiting for your review.', { foldKey: 'review', open: githubViewFoldOpen('review') })}
     ${githubViewSection('My pull requests', 'Open pull requests you opened', s.mine, selectedKey, 'You have no open pull requests.', { foldKey: 'mine', open: githubViewFoldOpen('mine') })}
     ${githubSearchSection(selectedKey)}
-    ${githubViewSection('Merged or closed', 'The latest pull requests you opened, or whose review was asked of you or done by you, that are merged or closed', s.closed, selectedKey, 'Nothing merged or closed yet.', { foldKey: 'closed', open: githubViewFoldOpen('closed') })}`;
+    ${githubClosedSection(selectedKey)}`;
   githubViewContent.scrollTop = scroll;
   githubViewContent.querySelector('#ghv-refresh').onclick = () => loadGithubView();
   bindGithubAutofix(githubViewContent);
@@ -530,7 +546,7 @@ function githubViewFilterHtml() {
   for (const i of items) for (const p of prPlans(i)) plans.set(p.key, p);
   const planList = [...plans.values()].sort((a, b) => a.title.localeCompare(b.title));
   return `<div class="ghv-filter">
-      <div class="ghv-search"><input type="search" id="ghv-search" class="ws-input" placeholder="Search title, #, repo, author, plan…" value="${escapeHtml(f.q)}" spellcheck="false">
+      <div class="ghv-search"><input type="search" id="ghv-search" class="ws-input" placeholder="Search title, #, repo, author, plan…  ${kbdLabel('mod+shift+f')}" value="${escapeHtml(f.q)}" spellcheck="false">
         ${filterActive(f) ? '<button type="button" class="ws-ghost ws-ghost--sm" id="ghv-filter-clear" title="Clear the search and filters">×</button>' : ''}</div>
       <div class="ghv-selects">
         <select id="ghv-product" class="gfv-select" title="Product">${option('', 'All products', f.product)}${products.map(p => option(p, PRODUCT_LABELS[p] || p, f.product)).join('')}</select>

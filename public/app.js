@@ -249,6 +249,8 @@ function setActivity(sessionId, active) {
   }
 
   sessionBusyState.set(sessionId, active);
+  // An automatic session that went idle may be done (auto-session-cleanup.js).
+  if (active !== wasActive && typeof noteAutoSessionActivity === 'function') noteAutoSessionActivity(sessionId, active);
   if (active && typeof hideSessionHoverPreview === 'function') hideSessionHoverPreview(sessionId);
   // A turn is starting: pin the row where it is until the turn ends.
   if (active && !wasActive) {
@@ -628,6 +630,7 @@ function applySidebarTabs() {
   }
   updateMoreButton();
   if (typeof renderSidebarRail === 'function') renderSidebarRail();
+  if (typeof paintTabHints === 'function') paintTabHints();
 }
 
 async function setSidebarTabs(layout) {
@@ -1456,7 +1459,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     if (tabName === 'sessions') {
       sessionFilters.style.display = '';
       searchBar.style.display = '';
-      searchInput.placeholder = 'Search sessions...';
+      searchInput.placeholder = `Search sessions…  ${kbdLabel('mod+shift+f')}`;
       sidebarContent.style.display = '';
       restoreTerminalArea();
       // Catch up on changes that happened while on another tab
@@ -1466,7 +1469,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       }
     } else if (tabName === 'projects') {
       searchBar.style.display = '';
-      searchInput.placeholder = 'Search projects...';
+      searchInput.placeholder = `Search projects…  ${kbdLabel('mod+shift+f')}`;
       projectsContent.style.display = '';
       if (projectsChangedWhileAway) {
         projectsChangedWhileAway = false;
@@ -1489,7 +1492,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       showGrafanaView();
     } else if (tabName === 'plans') {
       searchBar.style.display = '';
-      searchInput.placeholder = 'Search plans...';
+      searchInput.placeholder = `Search plans…  ${kbdLabel('mod+shift+f')}`;
       plansContent.style.display = '';
       loadPlans();
     } else if (tabName === 'stats') {
@@ -1504,7 +1507,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       loadStats();
     } else if (tabName === 'memory') {
       searchBar.style.display = '';
-      searchInput.placeholder = 'Search agent files...';
+      searchInput.placeholder = `Search agent files…  ${kbdLabel('mod+shift+f')}`;
       memoryContent.style.display = '';
       loadMemories();
     }
