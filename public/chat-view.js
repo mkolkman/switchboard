@@ -237,17 +237,15 @@ function chatMessageHtml(m, { threads = null, inThread = false } = {}) {
       threadLine = `<button type="button" class="chat-thread-link" data-thread-open="${chatAttr(t.sessionId)}" data-anchor="${chatAttr(m.anchor)}">
         ${n} repl${n === 1 ? 'y' : 'ies'}<span class="chat-thread-when"> · last ${escapeHtml(formatDate(new Date(lastAt)))}</span>${state}</button>`;
     }
-    actions = `<div class="chat-actions">
-      <button type="button" class="ws-ghost ws-ghost--sm" data-thread-anchor="${chatAttr(m.anchor)}" title="${t ? 'Open the thread' : 'Reply in thread: a side conversation that starts from here, in a session of its own'}">${PICONS.messages(13)}</button>
-    </div>`;
+    actions = `<button type="button" class="chat-thread-btn" data-thread-anchor="${chatAttr(m.anchor)}" title="${t ? 'Open the thread' : 'Reply in thread: a side conversation that starts from here, in a session of its own'}">${PICONS.messages(12)}<span>${t ? 'Open thread' : 'Reply in thread'}</span></button>`;
   }
   const threaded = m.role === 'claude' && !inThread && chatState.thread?.anchor === m.anchor;
   return `<div class="chat-msg chat-msg--${m.role}${threaded ? ' chat-msg--threaded' : ''}">
     ${chatAvatar(m.role)}
     <div class="chat-msg-main">
-      <div class="chat-msg-head"><span class="chat-msg-name chat-msg-name--${m.role}">${name}</span><span class="chat-msg-time">${escapeHtml(chatTime(m.at))}</span></div>
+      <div class="chat-msg-head"><span class="chat-msg-name chat-msg-name--${m.role}">${name}</span><span class="chat-msg-time">${escapeHtml(chatTime(m.at))}</span>${actions}</div>
       ${body}${threadLine}
-    </div>${actions}
+    </div>
   </div>`;
 }
 

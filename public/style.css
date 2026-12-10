@@ -8799,3 +8799,9 @@ body.kbd-reveal [data-kbd]::after {
 /* Thread pane shares the width with the main conversation instead of a narrow fixed column. */
 .chat-pane--main { flex: 1 1 0; }
 .chat-pane--thread { flex: 1 1 0; width: auto; min-width: 360px; max-width: 900px; }
+
+/* "Reply in thread" sits in the reply's own header, shown on hover (always when the reply has a thread). */
+.chat-thread-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px; border: 1px solid rgba(255,255,255,0.08); border-radius: 6px; background: #1b1b26; color: #8a8aa4; font-size: 11px; cursor: pointer; visibility: hidden; }
+.chat-msg:hover .chat-thread-btn, .chat-thread-btn:focus-visible { visibility: visible; }
+.chat-thread-btn:hover { color: #78a8ff; border-color: rgba(120,170,255,0.35); }
+.chat-msg-head { align-items: center; }
