@@ -256,6 +256,42 @@ function chatComposerHtml(key, placeholder) {
   </div>`;
 }
 
+// --- Reply suggestions: Haiku's quick answers to Claude's last reply (chat-suggest.js) ---
+
+const chatSuggestions = new Map(); // key -> string[] | null (asked, not back yet)
+
+/** What to ask about: Claude's finished, unanswered last reply in this conversation. */
+function chatSuggestInput(id) {
+  if (chatIsBusy(id) || chatState.sending.has(id)) return null;
+  const msgs = chatState.transcripts.get(id)?.messages || [];
+  const last = msgs[msgs.length - 1];
+  if (!last || last.role !== 'claude' || last.closed) return null;
+  // A question waiting for an answer in the terminal has its own options.
+  if (last.parts.some(p => p.kind === 'question' && !p.answer && !p.skipped)) return null;
+  const texts = last.parts.filter(p => p.kind === 'text');
+  const finals = texts.filter(p => p.final);
+  if (!finals.length) return null;
+  const reply = finals.map(p => p.text).join('\n\n');
+  const prev = [...msgs].reverse().find(m => m.role === 'user');
+  return { key: `${id}:${last.anchor}:${reply.length}`, reply, prompt: prev?.text || '' };
+}
+
+function chatSuggestHtml(id) {
+  const input = chatSuggestInput(id);
+  if (!input) return '';
+  if (!chatSuggestions.has(input.key)) {
+    chatSuggestions.set(input.key, null);
+    window.api.suggestChatReplies?.(input.key, { reply: input.reply, prompt: input.prompt }).then(res => {
+      chatSuggestions.set(input.key, res?.suggestions || []);
+      if (res?.suggestions?.length && chatState.selectedId === id) renderChatMain();
+    }).catch(() => chatSuggestions.set(input.key, []));
+    return '';
+  }
+  const list = chatSuggestions.get(input.key);
+  if (!list?.length) return '';
+  return `<div class="chat-suggest">${list.map(t => `<button type="button" class="chat-suggest-btn" data-suggest="${chatAttr(t)}" title="Send this reply">${escapeHtml(t)}</button>`).join('')}</div>`;
+}
+
 function chatWorkingHtml(id) {
   if (chatState.sending.has(id)) return '<div class="chat-typing">Sending…</div>';
   return chatIsBusy(id) ? '<div class="chat-typing"><span class="chat-typing-dots"><i></i><i></i><i></i></span>Claude is working</div>' : '';
@@ -291,6 +327,7 @@ function renderChatMain({ scrollToEnd = false } = {}) {
   sessionChatEl.innerHTML = `
     <div class="chat-pane chat-pane--main">
       <div class="chat-body" data-scroll="main">${body}${chatWorkingHtml(id)}</div>
+      ${t && !t.error ? chatSuggestHtml(id) : ''}
       ${chatComposerHtml('main', `Message ${sessionTitle(session)}`)}
     </div>
     ${chatThreadPaneHtml(session)}`;
@@ -366,6 +403,14 @@ function chatBind(session) {
   });
   sessionChatEl.querySelectorAll('[data-chat-stop]').forEach(b => {
     b.onclick = async () => { await window.api.stopSession(b.dataset.chatStop); await pollActiveSessions(); renderChatMain(); };
+  });
+  sessionChatEl.querySelectorAll('[data-suggest]').forEach(b => {
+    b.onclick = () => {
+      const ta = sessionChatEl.querySelector('[data-composer="main"] textarea');
+      if (!ta) return;
+      ta.value = b.dataset.suggest;
+      chatSend('main', ta);
+    };
   });
   sessionChatEl.querySelectorAll('[data-chat-archive]').forEach(b => {
     b.onclick = () => chatArchiveThread(b.dataset.chatArchive);

@@ -54,6 +54,7 @@ const { createTaskManager } = require('./task-manager');
 const { lastAssistantMessage, currentActivity } = require('./session-preview');
 const { createPreviewWatcher } = require('./preview-urls');
 const { createPreviewMcpServer } = require('./preview-mcp');
+const { createChatSuggester } = require('./chat-suggest');
 const { repoInfoForPath, repoInfoForPaths, findLocalClones } = require('./repo-info');
 const githubTracker = require('./github-tracker');
 const notionTodo = require('./notion-todo');
@@ -1873,6 +1874,44 @@ ipcMain.handle('read-session-jsonl', (_event, sessionId) => {
 
 // Size and mtime per transcript, so the Chat tab reads a conversation again
 // only when it changed.
+// Reply suggestions for the chat view (chat-suggest.js): one small Haiku
+// call per finished reply. --no-session-persistence keeps these calls out of
+// ~/.claude/projects, so they never show up as sessions.
+let claudeBinaryPath = null;
+function findClaudeBinary() {
+  if (claudeBinaryPath) return Promise.resolve(claudeBinaryPath);
+  const shell = resolveShell('auto').path;
+  return new Promise(resolve => execFile(shell, shellArgs(shell, 'command -v claude', []), { timeout: 15000 }, (err, stdout) => {
+    const found = String(stdout || '').split('\n').map(l => l.trim()).filter(l => l.startsWith('/')).pop() || null;
+    if (found) claudeBinaryPath = found;
+    resolve(found);
+  }));
+}
+const chatSuggester = createChatSuggester({
+  run: async (prompt) => {
+    const bin = await findClaudeBinary();
+    if (!bin) throw new Error('claude not found');
+    return new Promise((resolve, reject) => {
+      const child = require('child_process').spawn(bin, ['-p', '--model', 'haiku', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--setting-sources', ''], {
+        cwd: os.tmpdir(), env: cleanPtyEnv, stdio: ['pipe', 'pipe', 'ignore'],
+      });
+      let out = '';
+      const timer = setTimeout(() => { child.kill(); reject(new Error('timeout')); }, 60000);
+      child.stdout.on('data', d => { out += d; });
+      child.on('error', err => { clearTimeout(timer); reject(err); });
+      child.on('close', code => { clearTimeout(timer); code === 0 ? resolve(out) : reject(new Error(`exit ${code}`)); });
+      child.stdin.end(prompt);
+    });
+  },
+});
+ipcMain.handle('chat-suggest-replies', async (_event, key, input) => {
+  try {
+    return { suggestions: await chatSuggester.suggest(String(key || ''), { reply: String(input?.reply || ''), prompt: String(input?.prompt || '') }) };
+  } catch (err) {
+    return { suggestions: [], error: err.message };
+  }
+});
+
 ipcMain.handle('chat-transcript-stamps', (_event, sessionIds) => {
   const out = {};
   for (const id of Array.isArray(sessionIds) ? sessionIds.slice(0, 200) : []) {
