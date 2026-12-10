@@ -101,6 +101,7 @@ function renderChatList() {
       <span class="chat-row-main"><span class="chat-row-title">${escapeHtml(sessionTitle(s))}</span>
         <span class="chat-row-sub">${escapeHtml(folderBaseName(s.projectPath))}${threads ? ` · ${threads} thread${threads > 1 ? 's' : ''}` : ''}</span></span>
       <span class="chat-row-time">${s.modified ? escapeHtml(formatDate(new Date(s.modified))) : ''}</span>
+      <button type="button" class="chat-row-archive" data-chat-archive="${chatAttr(id)}" title="Archive: stops the session and takes it out of the list">${PICONS.archive(12)}</button>
     </div>`;
   }).join('');
   const focused = document.activeElement?.id === 'chat-filter';
@@ -115,6 +116,9 @@ function renderChatList() {
   chatContent.querySelector('#chat-new').onclick = () => startChatDraft();
   chatContent.querySelectorAll('.chat-row').forEach(row => {
     row.onclick = () => selectChatConversation(row.dataset.chatId);
+  });
+  chatContent.querySelectorAll('[data-chat-archive]').forEach(b => {
+    b.onclick = (e) => { e.stopPropagation(); chatArchive(b.dataset.chatArchive); };
   });
 }
 
@@ -184,7 +188,7 @@ function chatMessageHtml(m, { threads = null, inThread = false } = {}) {
   return `<div class="chat-msg chat-msg--${m.role}${m.role === 'claude' && chatState.thread?.anchor === m.anchor && !inThread ? ' chat-msg--threaded' : ''}">
     ${chatAvatar(m.role)}
     <div class="chat-msg-main">
-      <div class="chat-msg-head"><span class="chat-msg-name">${name}</span><span class="chat-msg-time">${escapeHtml(chatTime(m.at))}</span></div>
+      <div class="chat-msg-head"><span class="chat-msg-name chat-msg-name--${m.role}">${name}</span><span class="chat-msg-time">${escapeHtml(chatTime(m.at))}</span></div>
       ${body}${threadLine}
     </div>${actions}
   </div>`;
@@ -238,6 +242,7 @@ function renderChatMain({ scrollToEnd = false } = {}) {
         <span class="chat-dot ${state}"></span>
         <div class="chat-head-main"><div class="chat-head-title">${escapeHtml(sessionTitle(session))}</div>
           <div class="chat-head-sub">${escapeHtml(folderBaseName(session.projectPath))}${state === 'busy' ? ' · working' : state === 'live' ? ' · running' : ''}</div></div>
+        ${chatSessionButtons(id)}
         <button type="button" class="ws-ghost ws-ghost--sm" data-open-session="${chatAttr(id)}" title="Open the session screen">${PICONS.terminal(13)} Open session</button>
       </div>
       <div class="chat-body" data-scroll="main">${body}${chatWorkingHtml(id)}</div>
@@ -358,6 +363,7 @@ function chatThreadPaneHtml(parent) {
     <div class="chat-head">
       <div class="chat-head-main"><div class="chat-head-title">Thread</div>
         <div class="chat-head-sub">${escapeHtml(sessionTitle(parent))}</div></div>
+      ${th.sessionId ? chatSessionButtons(th.sessionId) : ''}
       ${th.sessionId ? `<button type="button" class="ws-ghost ws-ghost--sm" data-open-session="${chatAttr(th.sessionId)}" title="Open the thread's session screen">${PICONS.terminal(13)} Open session</button>` : ''}
       <button type="button" class="ws-ghost ws-ghost--sm" data-thread-close title="Close the thread">${PICONS.x(11)}</button>
     </div>
@@ -390,6 +396,12 @@ function chatBind(session) {
     });
     return;
   }
+  chatViewer.querySelectorAll('[data-chat-stop]').forEach(b => {
+    b.onclick = () => chatStop(b.dataset.chatStop);
+  });
+  chatViewer.querySelectorAll('[data-chat-archive]').forEach(b => {
+    b.onclick = () => chatArchive(b.dataset.chatArchive);
+  });
   chatViewer.querySelectorAll('[data-thread-anchor]').forEach(b => {
     b.onclick = () => openChatThread(session.sessionId, b.dataset.threadAnchor);
   });
@@ -432,6 +444,37 @@ async function openChatSessionScreen(id) {
   if (tab && activeTab !== 'sessions') tab.click();
   await openSession(session);
   if (typeof openSessionInSessionsTab === 'function') openSessionInSessionsTab(id);
+}
+
+// --- Close and archive ---
+
+/** Close (stop, only while it runs) and Archive, for a conversation or a thread. */
+function chatSessionButtons(id) {
+  const stop = chatIsRunning(id)
+    ? `<button type="button" class="ws-ghost ws-ghost--sm" data-chat-stop="${chatAttr(id)}" title="Close: stop the running session. The conversation stays; your next message resumes it.">${PICONS.x(11)} Close</button>`
+    : '';
+  return stop + `<button type="button" class="ws-ghost ws-ghost--sm" data-chat-archive="${chatAttr(id)}" title="Archive: stop the session and take it out of the list">${PICONS.archive(12)} Archive</button>`;
+}
+
+async function chatStop(id) {
+  await window.api.stopSession(id);
+  if (typeof pollActiveSessions === 'function') await pollActiveSessions();
+  renderChatList();
+  renderChatMain();
+}
+
+async function chatArchive(id) {
+  const session = chatSession(id);
+  if (!session) return;
+  // Archiving a conversation leaves its threads alone: they are sessions of their own.
+  await toggleArchiveSession(session);
+  if (chatState.thread?.sessionId === id) chatState.thread = null;
+  if (chatState.selectedId === id) {
+    chatState.selectedId = null;
+    chatState.thread = null;
+    try { localStorage.removeItem(CHAT_SELECTED_KEY); } catch {}
+  }
+  setTimeout(() => { renderChatList(); renderChatMain(); }, 300);
 }
 
 // --- Sending ---

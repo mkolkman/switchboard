@@ -459,7 +459,12 @@ function createWindow() {
     },
   });
 
-  if (process.env.SWITCHBOARD_OPEN_IN_BACKGROUND) mainWindow.once('ready-to-show', () => mainWindow.showInactive());
+  if (process.env.SWITCHBOARD_OPEN_IN_BACKGROUND) {
+    // No dock icon and never activated: macOS otherwise brings a freshly
+    // launched app to the front, window or not.
+    if (process.platform === 'darwin') app.setActivationPolicy('accessory');
+    mainWindow.once('ready-to-show', () => mainWindow.showInactive());
+  }
 
   // A preview page gets no preload and no Node, in its own lasting partition
   // (a claude.ai login there stays), and opens new windows in the system browser.
