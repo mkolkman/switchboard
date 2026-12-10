@@ -8723,3 +8723,7 @@ body.kbd-reveal [data-kbd]::after {
 .chat-send { border: 0; border-radius: 7px; padding: 5px 12px; background: #3a5fc8; color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
 .chat-send:hover { background: #4a6fd8; }
 .chat-error { position: absolute; left: 50%; bottom: 80px; transform: translateX(-50%); padding: 8px 14px; border-radius: 8px; background: #5a2328; color: #ffd0d4; font-size: 12px; }
+.chat-draft { padding: 20px 16px; }
+.chat-draft-label { display: block; margin-bottom: 6px; font-size: 11px; font-weight: 600; color: #8a8aa2; }
+.chat-draft-row { display: flex; gap: 8px; align-items: center; }
+.chat-draft-folder { flex: 1; min-width: 0; max-width: 640px; padding: 6px 8px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.09); background: #1a1a24; color: #d0d0e4; font-size: 12.5px; }

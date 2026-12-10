@@ -23,6 +23,7 @@ const chatState = {
   filter: '',
   transcripts: new Map(), // sessionId → { stamp, entries, messages }
   thread: null,           // { parentId, anchor, sessionId|null }
+  draft: null,            // { projectPath }: a new conversation not started yet
   sending: new Set(),     // sessionIds with a message on its way
   timer: null,
   listTimer: null,
@@ -104,12 +105,14 @@ function renderChatList() {
   }).join('');
   const focused = document.activeElement?.id === 'chat-filter';
   chatContent.innerHTML = `
-    <div class="ghv-head"><span class="ghv-head-title">Chat</span></div>
+    <div class="ghv-head"><span class="ghv-head-title">Chat</span><span class="ws-flex"></span>
+      <button type="button" class="ws-ghost ws-ghost--sm" id="chat-new" title="New conversation: starts a new session">${PICONS.plus(12)}</button></div>
     <input id="chat-filter" class="chat-filter" type="search" placeholder="Filter conversations…" value="${chatAttr(chatState.filter)}">
     <div class="chat-rows">${rows || '<div class="ghv-empty">No conversations.</div>'}</div>`;
   const filter = chatContent.querySelector('#chat-filter');
   filter.oninput = () => { chatState.filter = filter.value; renderChatList(); };
   if (focused) { filter.focus(); filter.setSelectionRange(filter.value.length, filter.value.length); }
+  chatContent.querySelector('#chat-new').onclick = () => startChatDraft();
   chatContent.querySelectorAll('.chat-row').forEach(row => {
     row.onclick = () => selectChatConversation(row.dataset.chatId);
   });
@@ -118,6 +121,7 @@ function renderChatList() {
 async function selectChatConversation(id) {
   chatState.selectedId = id;
   chatState.thread = null;
+  chatState.draft = null;
   try { localStorage.setItem(CHAT_SELECTED_KEY, id); } catch {}
   renderChatList();
   renderChatMain({ scrollToEnd: true });
@@ -213,6 +217,7 @@ function chatSnapshot() {
 function renderChatMain({ scrollToEnd = false } = {}) {
   if (!chatViewer || activeTab !== 'chat') return;
   const snap = chatSnapshot();
+  if (chatState.draft) { renderChatDraft(snap); return; }
   const session = chatSession(chatState.selectedId);
   if (!session) {
     chatViewer.innerHTML = '<div class="chat-empty">Pick a conversation on the left.</div>';
@@ -255,6 +260,85 @@ function renderChatMain({ scrollToEnd = false } = {}) {
   });
 }
 
+// --- A new conversation ---
+
+/** Folders to start in: where you worked lately, most recent first. */
+function chatRecentFolders() {
+  const seen = new Set();
+  return chatAllSessions()
+    .filter(s => s.projectPath)
+    .sort((a, b) => String(b.modified).localeCompare(String(a.modified)))
+    .map(s => s.projectPath)
+    .filter(p => !seen.has(p) && seen.add(p))
+    .slice(0, 30);
+}
+
+function startChatDraft() {
+  const current = chatSession(chatState.selectedId);
+  const projectPath = current?.projectPath || chatRecentFolders()[0] || '';
+  chatState.draft = { projectPath };
+  chatState.thread = null;
+  chatState.selectedId = null;
+  renderChatList();
+  renderChatMain();
+  chatViewer.querySelector('[data-composer="main"] textarea')?.focus();
+}
+
+function renderChatDraft(snap) {
+  const d = chatState.draft;
+  const folders = chatRecentFolders();
+  if (d.projectPath && !folders.includes(d.projectPath)) folders.unshift(d.projectPath);
+  const options = folders.map(p => `<option value="${chatAttr(p)}"${p === d.projectPath ? ' selected' : ''}>${escapeHtml(folderBaseName(p))}: ${escapeHtml(p)}</option>`).join('');
+  chatViewer.innerHTML = `
+    <div class="chat-pane chat-pane--main">
+      <div class="chat-head">
+        <div class="chat-head-main"><div class="chat-head-title">New conversation</div>
+          <div class="chat-head-sub">Your first message starts a new session in this folder, with your default session settings.</div></div>
+        <button type="button" class="ws-ghost ws-ghost--sm" data-draft-cancel title="Cancel">${PICONS.x(11)}</button>
+      </div>
+      <div class="chat-body chat-draft">
+        <label class="chat-draft-label">Folder</label>
+        <div class="chat-draft-row">
+          <select class="chat-draft-folder">${options || '<option value="">Pick a folder…</option>'}</select>
+          <button type="button" class="ws-ghost ws-ghost--sm" data-draft-browse>Other folder…</button>
+        </div>
+      </div>
+      ${chatComposerHtml('main', 'Message to start the conversation…')}
+    </div>`;
+  const select = chatViewer.querySelector('.chat-draft-folder');
+  select.onchange = () => { d.projectPath = select.value; };
+  chatViewer.querySelector('[data-draft-browse]').onclick = async () => {
+    const picked = await window.api.browseFolder();
+    if (picked) { d.projectPath = picked; renderChatMain(); }
+  };
+  chatViewer.querySelector('[data-draft-cancel]').onclick = () => {
+    chatState.draft = null;
+    chatState.selectedId = (() => { try { return localStorage.getItem(CHAT_SELECTED_KEY); } catch { return null; } })();
+    renderChatList();
+    renderChatMain({ scrollToEnd: true });
+  };
+  chatBind(null);
+  const ta = chatViewer.querySelector('[data-composer="main"] textarea');
+  if (snap.drafts.main) { ta.value = snap.drafts.main; chatAutosize(ta); }
+  if (snap.focused === 'main') ta.focus();
+}
+
+/** The first message of a new conversation: a new session with it as its first prompt. */
+async function chatStartConversation(ta, text) {
+  const projectPath = chatState.draft?.projectPath;
+  if (!projectPath) { alertChat('Pick a folder first'); return; }
+  ta.disabled = true;
+  const project = { projectPath };
+  const options = { ...(await resolveDefaultSessionOptions(project)), initialPrompt: text };
+  const id = await launchNewSession(project, options, { focus: false });
+  ta.value = '';
+  chatState.draft = null;
+  if (id) {
+    chatState.sending.add(id);
+    await selectChatConversation(id);
+  }
+}
+
 function chatThreadPaneHtml(parent) {
   const th = chatState.thread;
   if (!th || th.parentId !== parent.sessionId) return '';
@@ -295,6 +379,17 @@ function chatBind(session) {
   chatViewer.querySelectorAll('[data-open-session]').forEach(b => {
     b.onclick = () => openChatSessionScreen(b.dataset.openSession);
   });
+  if (!session) {
+    // The new-conversation draft has only its composer.
+    chatViewer.querySelectorAll('.chat-composer').forEach(c => {
+      const ta = c.querySelector('textarea');
+      const send = () => { const text = ta.value.trim(); if (text) chatStartConversation(ta, text).catch(err => { ta.disabled = false; alertChat(err.message || String(err)); }); };
+      ta.oninput = () => chatAutosize(ta);
+      ta.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
+      c.querySelector('.chat-send').onclick = send;
+    });
+    return;
+  }
   chatViewer.querySelectorAll('[data-thread-anchor]').forEach(b => {
     b.onclick = () => openChatThread(session.sessionId, b.dataset.threadAnchor);
   });

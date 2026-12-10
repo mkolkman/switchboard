@@ -447,6 +447,8 @@ function createWindow() {
     // (see the .platform-* rules in style.css) and marks header areas as drag
     // regions, or the window would have nothing left to grab.
     ...windowChromeOptions(),
+    // A dev window driven by tests opens behind whatever the user works in.
+    ...(process.env.SWITCHBOARD_OPEN_IN_BACKGROUND ? { show: false } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
@@ -456,6 +458,8 @@ function createWindow() {
       webviewTag: true,
     },
   });
+
+  if (process.env.SWITCHBOARD_OPEN_IN_BACKGROUND) mainWindow.once('ready-to-show', () => mainWindow.showInactive());
 
   // A preview page gets no preload and no Node, in its own lasting partition
   // (a claude.ai login there stays), and opens new windows in the system browser.
