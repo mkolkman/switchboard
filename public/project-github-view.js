@@ -412,7 +412,10 @@ function githubGraphHtml(project, result, refText, prefix, selectedKey, state) {
     columns = phased.phases.map(p => ({ id: 'ph:' + p.title, label: p.title, keys: p.items.map(depKey), done: p.finished }));
     if (phased.unphased.length) columns.push({ id: 'ph:none', label: 'No phase', keys: phased.unphased.map(depKey) });
   } else {
-    columns = depthColumns(result.items.map(depKey), edges);
+    // Steps fold like phases once every issue in them is closed or its PR merged.
+    columns = depthColumns(result.items.map(depKey), edges).map(c => ({
+      ...c, done: c.keys.length > 0 && c.keys.every(k => ['done', 'dropped', 'merged'].includes(byKey.get(k)?.status)),
+    }));
   }
   if (outside.size) columns.unshift({ id: 'outside', label: 'Outside the plan', keys: [...outside.keys()] });
   const laid = layoutGraph(columns, edges);

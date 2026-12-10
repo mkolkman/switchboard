@@ -250,8 +250,9 @@ function flushLaunches() {
   }
   if (!launchRendererReady || !mainWindow || mainWindow.isDestroyed()) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
-  mainWindow.show();
-  mainWindow.focus();
+  // A background instance (a dev copy beside the real app) never takes focus.
+  if (process.env.SWITCHBOARD_OPEN_IN_BACKGROUND) mainWindow.showInactive();
+  else { mainWindow.show(); mainWindow.focus(); }
   while (queuedLaunches.length) {
     mainWindow.webContents.send('launch-session', queuedLaunches.shift());
   }
@@ -3115,7 +3116,7 @@ if (!gotSingleInstanceLock) {
 } else {
   // Focus the existing window when a second launch is attempted.
   app.on('second-instance', () => {
-    if (mainWindow) {
+    if (mainWindow && !process.env.SWITCHBOARD_OPEN_IN_BACKGROUND) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
     }
