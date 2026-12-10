@@ -7,7 +7,10 @@ function renderJsonlText(text) {
   if (window.marked) {
     // Escape XML/HTML-like tags so they render as visible text,
     // but preserve markdown code blocks (which may contain HTML examples).
-    const escaped = text.replace(/<(\/?[a-zA-Z][a-zA-Z0-9_-]*(?:\s[^>]*)?\/?)\>/g, '&lt;$1&gt;');
+    // Code is left alone: marked escapes it itself, so escaping it here too
+    // would show `<name>` as &lt;name&gt;.
+    const escaped = text.split(/(```[\s\S]*?(?:```|$)|`[^`\n]+`)/).map((chunk, i) => i % 2 ? chunk
+      : chunk.replace(/<(\/?[a-zA-Z][a-zA-Z0-9_-]*(?:\s[^>]*)?\/?)\>/g, '&lt;$1&gt;')).join('');
     let html = window.marked.parse(escaped);
     return html;
   }
