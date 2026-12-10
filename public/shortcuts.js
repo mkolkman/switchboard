@@ -26,7 +26,7 @@
       ['mod+i', 'Focus the message box: chat, support reply, or the terminal'],
       ['mod+shift+[ / mod+shift+]', 'Previous or next session, pull request or ticket in the list'],
       ['mod+[ / mod+]', 'Back or forward to where you were'],
-      ['mod+n', 'New quick session'],
+      ['mod+n', 'New quick session in the folder set in Settings; without one, pick a folder or a chat'],
       ['mod+a', 'New session: pick a folder or a chat'],
     ] },
     { group: 'Sessions', items: [

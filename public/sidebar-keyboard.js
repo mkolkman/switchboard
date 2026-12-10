@@ -44,7 +44,8 @@ async function quickSessionPath() {
 
 async function launchQuickSession() {
   const folder = await quickSessionPath();
-  if (!folder) { openSettingsViewer('global'); return; }
+  // No quick session folder set: pick a folder or a chat, as Cmd+A does.
+  if (!folder) { showProjectPickerDialog(); return; }
   if (!folder.startsWith('/')) { alert(`The quick session folder must be a full path, not "${folder}".`); openSettingsViewer('global'); return; }
   const project = { folder: encodeProjectPath(folder), projectPath: folder, sessions: [] };
   launchWithDefaultCli(project, await resolveDefaultSessionOptions(project));
