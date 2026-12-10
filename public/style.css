@@ -8771,3 +8771,9 @@ body.kbd-reveal [data-kbd]::after {
 .chat-q-answer span { color: #6a8a84; }
 .chat-q-answer--open { color: #f0a37c; }
 .chat-q-answer--skipped { color: #6a6a80; }
+
+/* Sessions tab: starred sessions pinned at the top. */
+.fav-sec { margin: 2px 10px 10px; }
+.fav-sec::after { content: ''; display: block; height: 1px; background: rgba(255,255,255,0.06); margin-top: 6px; }
+.fav-sec .project-sessions { margin: 0 -10px; }
+.fav-toggle svg + span { color: #d9b45a; }

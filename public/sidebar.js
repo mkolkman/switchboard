@@ -456,12 +456,58 @@ function buildAutoSection(sessions, resort, newSortedOrder) {
   return section;
 }
 
+// Starred sessions: a Favorites section pinned at the very top of the list,
+// out of their folders and groups. Open by default; folding is remembered.
+const FAVORITES_SECTION_KEY = 'sidebarFavoritesSectionShut';
+const FAVORITES_SECTION_PATH = 'group:favorites';
+
+function favoritesSectionOpen() {
+  return localStorage.getItem(FAVORITES_SECTION_KEY) !== '1';
+}
+
+/** Splits the starred sessions off every folder; the folders keep the rest. */
+function splitStarred(projects) {
+  const starred = [];
+  const rest = projects.map((p) => {
+    if (!p.sessions.some(s => s.starred)) return p;
+    const own = [];
+    for (const s of p.sessions) (s.starred ? starred : own).push(s);
+    return { ...p, sessions: own };
+  });
+  return { rest, starred };
+}
+
+function buildFavoritesSection(sessions, resort, newSortedOrder) {
+  const result = processProjectSessions({ projectPath: FAVORITES_SECTION_PATH, sessions }, resort);
+  if (!result || !result.filtered.length) return null;
+  newSortedOrder.push(result.sortOrderEntry);
+  const open = favoritesSectionOpen() || searchMatchIds !== null || showStarredOnly || showRunningOnly;
+  const section = document.createElement('div');
+  section.className = 'fav-sec';
+  section.id = 'favorite-sessions';
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'archived-toggle fav-toggle' + (open ? ' open' : '');
+  toggle.title = 'Your starred sessions; star a session to pin it here';
+  toggle.innerHTML = `<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg><span>Favorites</span><b>${result.filtered.length}</b>`;
+  section.appendChild(toggle);
+  // Every favorite shows: none hides behind "+N older".
+  if (open) section.appendChild(buildSessionsList(folderId(FAVORITES_SECTION_PATH), [...result.visible, ...result.older], []));
+  return section;
+}
+
 function renderProjects(projects, resort) {
   const newSidebar = document.createElement('div');
-  const { rest, auto } = splitAutoStarted(projects);
+  const { rest: unstarred, starred } = splitStarred(projects);
+  const favOrder = [];
+  const favSection = starred.length ? buildFavoritesSection(starred, resort, favOrder) : null;
+  if (favSection) newSidebar.appendChild(favSection);
+  const { rest, auto } = splitAutoStarted(unstarred);
   const { newSortedOrder, boundProjects } = sidebarGroupMode === 'folder'
     ? buildFolderGroups(newSidebar, rest, resort)
     : buildVirtualGroups(newSidebar, rest, resort, sidebarGroupMode);
+  // Favorites come first in the order next/previous session walks, too.
+  newSortedOrder.unshift(...favOrder);
   const autoSection = auto.length ? buildAutoSection(auto, resort, newSortedOrder) : null;
   if (autoSection) newSidebar.appendChild(autoSection);
 
@@ -483,6 +529,11 @@ function renderProjects(projects, resort) {
   sortedOrder = newSortedOrder;
 
   rebindSidebarEvents(boundProjects);
+  const favToggle = sidebarContent.querySelector('.fav-toggle');
+  if (favToggle) favToggle.onclick = () => {
+    localStorage.setItem(FAVORITES_SECTION_KEY, favoritesSectionOpen() ? '1' : '0');
+    refreshSidebar();
+  };
   const autoToggle = sidebarContent.querySelector('.auto-toggle');
   if (autoToggle) autoToggle.onclick = () => {
     localStorage.setItem(AUTO_SECTION_KEY, autoSectionOpen() ? '0' : '1');
@@ -1137,7 +1188,7 @@ function buildSessionItem(session) {
   const pin = document.createElement('button');
   pin.className = 'session-pin' + (session.starred ? ' pinned' : '');
   pin.type = 'button';
-  pin.title = session.starred ? 'Unstar session' : 'Star session (keeps it at the top of its group)';
+  pin.title = session.starred ? 'Unstar session' : 'Star session (pins it in Favorites at the top of the list)';
   pin.setAttribute('aria-label', pin.title);
   pin.setAttribute('aria-pressed', String(!!session.starred));
   pin.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="${session.starred ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.78 5.63L21 9.54l-4.5 4.39 1.06 6.2L12 17.2l-5.56 2.93 1.06-6.2L3 9.54l6.22-.91L12 3z"/></svg>`;
