@@ -64,6 +64,7 @@ let heldNeedsYouId = null;
 
 function setActiveSession(id) {
   activeSessionId = id;
+  if (typeof upNextOnActive === 'function') upNextOnActive(id);
   // Leaving the session that was held under Needs you lets it move on.
   if (heldNeedsYouId && heldNeedsYouId !== id) {
     heldNeedsYouId = null;
@@ -1594,6 +1595,7 @@ initGridObservers();
   gridToggleBtn.dataset.kbd = kbdLabel('mod+shift+g');
   gridToggleBtn.innerHTML = '<svg width="14" height="14" stroke="currentColor" fill="none" stroke-width="2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>';
   gridToggleBtn.addEventListener('click', toggleGridView);
+  installUpNextButton(gridToggleBtn);
   // Insert next to the resort button
   resortBtn.parentElement.insertBefore(gridToggleBtn, resortBtn);
 
@@ -1653,6 +1655,8 @@ initGridObservers();
     }
     // Cmd+A picker, Cmd+E archive, Cmd+N or N quick session
     if (handleSessionShortcut(e)) return;
+    // Up next: Cmd+Shift+U, Cmd+J, Cmd+Shift+J, Cmd+Shift+P (up-next.js)
+    if (handleUpNextKey(e)) return;
     // Session navigation: Cmd+Shift+[/], Cmd+Arrow, only while a session is on screen or in
     // a tab whose list it steps through, and not in a text field, where Cmd+Arrow moves the cursor.
     if ((sessionsOnScreen() || splitStepApplies()) && !isEditableTarget(e.target)) handleSessionNavKey(e);

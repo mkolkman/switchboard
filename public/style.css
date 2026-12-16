@@ -3158,6 +3158,7 @@ body { display: flex; flex-direction: column; }
 #new-session-btn,
 #group-mode-btn,
 #grid-toggle-btn,
+#up-next-toggle-btn,
 #resort-btn,
 #add-project-btn {
   background: transparent;
@@ -3181,12 +3182,14 @@ body { display: flex; flex-direction: column; }
 #new-session-btn { margin-left: auto; }
 #group-mode-btn,
 #grid-toggle-btn,
+#up-next-toggle-btn,
 #resort-btn,
 #add-project-btn { margin-left: 3px; }
 
 #new-session-btn:hover,
 #group-mode-btn:hover,
 #grid-toggle-btn:hover,
+#up-next-toggle-btn:hover,
 #resort-btn:hover,
 #add-project-btn:hover {
   background: rgba(255,255,255,0.04);
@@ -3195,7 +3198,8 @@ body { display: flex; flex-direction: column; }
 }
 
 #group-mode-btn.active,
-#grid-toggle-btn.active {
+#grid-toggle-btn.active,
+#up-next-toggle-btn.active {
   background: rgba(128,136,255,0.1);
   border-color: rgba(128,136,255,0.3);
   color: #8088ff;
@@ -8891,6 +8895,31 @@ body.kbd-reveal [data-kbd]::after {
 
 /* --- Chat view of a session (Terminal/Chat switch in the session header) --- */
 #session-chat { flex: 1; min-height: 0; display: flex; background: #111118; position: relative; }
+#up-next-bar { display: none; align-items: center; gap: 8px; flex: none; height: 38px; padding: 0 12px; border-bottom: 1px solid rgba(255,255,255,0.07); background: #15151d; -webkit-app-region: no-drag; font-size: 12px; }
+.un-label { font-weight: 700; color: #c4c8ff; }
+.un-pos { color: #7a7a92; white-space: nowrap; }
+.un-chips { display: flex; gap: 4px; min-width: 0; overflow: hidden; }
+.un-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border: 1px solid rgba(255,255,255,0.07); border-radius: 999px; background: rgba(255,255,255,0.03); color: #a8a8c0; font-size: 11.5px; white-space: nowrap; cursor: pointer; }
+.un-chip:hover { color: #e0e0f0; background: rgba(255,255,255,0.06); }
+.un-chip.current { color: #e8e8ff; border-color: rgba(128,136,255,0.55); background: rgba(128,136,255,0.16); }
+.un-dot { width: 7px; height: 7px; border-radius: 50%; background: #6f9a94; flex: none; }
+.un-dot.asked { background: #e0a050; }
+.un-dot.working { background: #78a8ff; }
+.un-more { color: #7a7a92; align-self: center; }
+.un-flex { flex: 1; }
+.un-btn { padding: 2px 9px; border: 1px solid rgba(255,255,255,0.09); border-radius: 6px; background: rgba(255,255,255,0.03); color: #b8b8d0; font-size: 11.5px; cursor: pointer; white-space: nowrap; }
+.un-btn:hover { color: #e8e8ff; background: rgba(255,255,255,0.07); }
+.un-btn.on { color: #e8e8ff; border-color: rgba(128,136,255,0.55); background: rgba(128,136,255,0.18); }
+.un-next { color: #e8e8ff; border-color: rgba(128,136,255,0.4); }
+#up-next-calm { display: none; position: absolute; inset: 38px 0 0 0; z-index: 20; align-items: center; justify-content: center; background: #111118; overflow: auto; }
+.un-calm-inner { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 24px; max-width: 520px; width: 100%; }
+.un-calm-h { font-size: 20px; font-weight: 600; color: #e0e0f0; }
+.un-calm-sub { color: #7a7a92; font-size: 13px; }
+.un-live-list { display: flex; flex-direction: column; gap: 4px; width: 100%; margin-top: 10px; }
+.un-live { display: flex; align-items: center; gap: 9px; padding: 6px 10px; border: 1px solid rgba(255,255,255,0.05); border-radius: 7px; background: rgba(255,255,255,0.025); color: #c8c8dc; font-size: 12.5px; text-align: left; cursor: pointer; }
+.un-live:hover { background: rgba(255,255,255,0.06); }
+.un-live-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.un-live-state { color: #7a7a92; font-size: 11.5px; }
 #terminal-area.chat-mode #terminals, #terminal-area.chat-mode #terminal-split { display: none !important; }
 #terminal-view-mode-btn { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border: 1px solid rgba(255,255,255,0.08); border-radius: 6px; background: rgba(255,255,255,0.03); color: #b8b8d0; font-size: 11.5px; cursor: pointer; }
 #terminal-view-mode-btn:hover { color: #e0e0f0; background: rgba(255,255,255,0.06); }

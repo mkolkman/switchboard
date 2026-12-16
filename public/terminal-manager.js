@@ -197,6 +197,12 @@ function setupTerminalKeyBindings(terminal, container, getSessionId, { onFind } 
       return false;
     }
 
+    // Up next: Cmd+Shift+U, Cmd+J, Cmd+Shift+J, Cmd+Shift+P (up-next.js)
+    if (typeof handleUpNextKey === 'function' && handleUpNextKey(e)) {
+      e._handled = true;
+      return false;
+    }
+
     // Session navigation: Cmd+Shift+[/], Cmd+Up/Down (and Cmd+Arrow in the grid)
     if (isSessionNavKey(e)) {
       if (e.type === 'keydown') { e._handled = true; handleSessionNavKey(e); }

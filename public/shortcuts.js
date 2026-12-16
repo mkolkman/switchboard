@@ -35,6 +35,9 @@
       ['mod+l', 'Move into the session list (arrows or J/K, Enter, E archive, R rename)'],
       ['mod+up / mod+down', 'Previous or next session'],
       ['mod+shift+g', 'Grid of all running sessions'],
+      ['mod+shift+u', 'Up next: a stack of the sessions that need you'],
+      ['mod+j / mod+shift+j', 'Up next: the next session in the stack, or back'],
+      ['mod+shift+p', 'Park the session: put it aside until you unpark it'],
       ['mod+f', 'Search in the terminal'],
     ] },
     { group: 'Chat view', items: [

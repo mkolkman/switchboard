@@ -65,8 +65,9 @@ function lastActivityOf(sessions) {
 function statusOfSession(session) {
   const id = session.sessionId;
   const status = sessionStatus({
-    attention: attentionSessions.has(id),
-    unread: responseReadySessions.has(id),
+    // A parked session is put aside: it needs you only once it is unparked (up-next.js).
+    attention: attentionSessions.has(id) && !isParked(id),
+    unread: responseReadySessions.has(id) && !isParked(id),
     busy: sessionBusyState.get(id) === true,
     running: isSessionRunning(id),
     modifiedMs: new Date(session.modified).getTime(),
@@ -74,7 +75,7 @@ function statusOfSession(session) {
     maxAgeDays: sessionMaxAgeDays,
   });
   // Held while open (app.js); a turn you start in it still moves it to Working.
-  return id === heldNeedsYouId && status !== 'working' ? 'attention' : status;
+  return id === heldNeedsYouId && status !== 'working' && !isParked(id) ? 'attention' : status;
 }
 
 // On the Sessions tab (or the ••• button while it sits in that menu): how many
@@ -87,7 +88,8 @@ function paintSessionsTabBadge() {
   const tab = document.querySelector('.sidebar-tab[data-tab="sessions"]');
   if (!tab) return;
   const running = [...activePtyIds, ...[...pendingSessions.keys()].filter(isSessionRunning)];
-  const summary = sessionTabSummary({ running, busy: sessionBusyState, attention: attentionSessions, unread: responseReadySessions, known: sessionMap });
+  const unparked = (set) => new Set([...set].filter(id => !isParked(id)));
+  const summary = sessionTabSummary({ running, busy: sessionBusyState, attention: unparked(attentionSessions), unread: unparked(responseReadySessions), known: sessionMap });
   const base = tab.dataset.baseTitle || (tab.dataset.baseTitle = tab.title);
   tab.title = `${base}\n${sessionTabSummaryText(summary)}`;
   document.querySelectorAll('.sessions-tab-count, .sessions-tab-input').forEach(el => el.remove());
@@ -107,6 +109,7 @@ let statusRegroupTimer = null;
 let renderedStatuses = new Map(); // sessionId → status it was rendered under
 function onSessionStatusChanged() {
   paintSessionsTabBadge();
+  if (typeof onUpNextStatusChanged === 'function') onUpNextStatusChanged();
   if (typeof onGridStatusChanged === 'function') onGridStatusChanged();
   if (typeof paintPrSessionMarks === 'function') paintPrSessionMarks();
   if (sidebarGroupMode !== 'status' || statusRegroupTimer) return;
