@@ -1595,9 +1595,10 @@ initGridObservers();
   gridToggleBtn.dataset.kbd = kbdLabel('mod+shift+g');
   gridToggleBtn.innerHTML = '<svg width="14" height="14" stroke="currentColor" fill="none" stroke-width="2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>';
   gridToggleBtn.addEventListener('click', toggleGridView);
-  installUpNextButton(gridToggleBtn);
   // Insert next to the resort button
   resortBtn.parentElement.insertBefore(gridToggleBtn, resortBtn);
+  // After the grid's own is in place, and never able to stop the rest of this block.
+  try { installUpNextButton(gridToggleBtn); } catch (err) { console.error('[up-next] no button', err); }
 
   // New session: a chat outside any repository, or a session in one of them.
   const newSessionBtn = document.createElement('button');

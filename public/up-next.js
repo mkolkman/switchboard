@@ -286,6 +286,7 @@ function handleUpNextKey(e) {
 
 /** The mode button, beside the grid's in the sidebar header. */
 function installUpNextButton(gridButton) {
+  if (!gridButton?.parentElement) return;
   const btn = document.createElement('button');
   btn.id = 'up-next-toggle-btn';
   btn.title = kbdTitle('Up next: a stack of the sessions that need you', 'mod+shift+u');
