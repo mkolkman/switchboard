@@ -339,7 +339,7 @@ function chatMessageHtml(m, { threads = null, inThread = false } = {}) {
     ? `<div class="chat-text chat-text--user">${escapeHtml(m.text)}</div>`
     : chatPartsHtml(m.parts, m.uuid, m.closed);
   let threadLine = '';
-  let actions = '';
+  let threadBtn = '';
   if (!inThread && m.role === 'claude') {
     const list = threads?.get(m.anchor) || [];
     const t = list[list.length - 1];
@@ -352,8 +352,12 @@ function chatMessageHtml(m, { threads = null, inThread = false } = {}) {
       threadLine = `<button type="button" class="chat-thread-link" data-thread-open="${chatAttr(t.sessionId)}" data-anchor="${chatAttr(m.anchor)}">
         ${n} repl${n === 1 ? 'y' : 'ies'}<span class="chat-thread-when"> · last ${escapeHtml(formatDate(new Date(lastAt)))}</span>${state}</button>`;
     }
-    actions = `<button type="button" class="chat-thread-btn" data-thread-anchor="${chatAttr(m.anchor)}" title="${t ? 'Open the thread' : 'Reply in thread: a side conversation that starts from here, in a session of its own'}">${PICONS.messages(12)}<span>${t ? 'Open thread' : 'Reply in thread'}</span></button>`;
+    threadBtn = `<button type="button" class="chat-thread-btn" data-thread-anchor="${chatAttr(m.anchor)}" title="${t ? 'Open the thread' : 'Reply in thread: a side conversation that starts from here, in a session of its own'}">${PICONS.messages(12)}<span>${t ? 'Open thread' : 'Reply in thread'}</span></button>`;
   }
+  // The message as written (Claude's replies as markdown), for the copy button.
+  const source = m.role === 'user' ? m.text : (m.parts || []).filter(p => p.kind === 'text').map(p => p.text).join('\n\n');
+  const copyBtn = source ? `<button type="button" class="chat-thread-btn chat-copy-msg" data-copy-msg="${chatAttr(source)}" title="Copy this message${m.role === 'claude' ? ' as markdown' : ''}"><span>Copy</span></button>` : '';
+  const actions = `<span class="chat-head-btns">${copyBtn}${threadBtn}</span>`;
   const threaded = m.role === 'claude' && !inThread && chatState.thread?.anchor === m.anchor;
   return `<div class="chat-msg chat-msg--${m.role}${threaded ? ' chat-msg--threaded' : ''}">
     ${chatAvatar(m.role)}
@@ -521,7 +525,39 @@ function chatAutosize(ta) {
   ta.style.height = Math.min(ta.scrollHeight, max) + 'px';
 }
 
+/** Copies text and says so on the button for a moment. */
+async function chatCopy(button, text) {
+  try { await window.api.writeClipboard(text); } catch { return; }
+  const label = button.querySelector('span') || button;
+  const was = label.textContent;
+  label.textContent = 'Copied';
+  setTimeout(() => { label.textContent = was; }, 1200);
+}
+
+/** Every code block of a message gets its own Copy button; the message's Copy button copies it whole. */
+function chatBindCopy() {
+  sessionChatEl.querySelectorAll('.chat-copy-msg').forEach(b => {
+    b.onclick = () => chatCopy(b, b.dataset.copyMsg);
+  });
+  sessionChatEl.querySelectorAll('.chat-text pre').forEach(pre => {
+    if (pre.querySelector('.chat-copy-code')) return;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chat-copy-code';
+    b.title = 'Copy this block';
+    b.textContent = 'Copy';
+    b.onclick = () => {
+      const clone = pre.cloneNode(true);
+      clone.querySelector('.chat-copy-code')?.remove();
+      chatCopy(b, clone.textContent.replace(/\n$/, ''));
+    };
+    pre.classList.add('chat-code');
+    pre.appendChild(b);
+  });
+}
+
 function chatBind(session) {
+  chatBindCopy();
   sessionChatEl.querySelectorAll('details[data-fold-key]').forEach(d => {
     d.ontoggle = () => { if (d.open) chatOpenFolds.add(d.dataset.foldKey); else chatOpenFolds.delete(d.dataset.foldKey); };
   });
