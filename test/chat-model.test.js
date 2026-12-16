@@ -124,7 +124,7 @@ test('end_turn marks the final text; an interrupted reply shows its last text on
   assert.equal(replyLayout(m[3].parts, { closed: true })[0].part.text, 'Starting.');
 });
 
-const { questionKeys, questionAnswered } = require('../public/chat-model');
+const { questionKeys, questionAnswered, parsePermissionPrompt } = require('../public/chat-model');
 const opts = (...l) => l.map(label => ({ label, description: '' }));
 
 test('one single-select question is answered with its digit', () => {
@@ -147,4 +147,37 @@ test('several questions end on the review screen with Submit', () => {
   assert.deepEqual(questionKeys(qs, [{ picks: [0] }, { picks: [1] }]), ['1', '2', '\x1b[B'.repeat(3), '\r', '1']);
   assert.equal(questionAnswered(qs, [{ picks: [0] }, {}]), false);
   assert.equal(questionAnswered(qs, [{ picks: [0] }, { other: 'z' }]), true);
+});
+
+test('a permission menu on the terminal screen is read as a question with its answers', () => {
+  const screen = [
+    'some earlier output',
+    '────────────────────────────────────────',
+    'Bash command · unsandboxed',
+    'Run shell command',
+    '',
+    '╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌',
+    '│ until docker exec db ping; do sleep 3; done',
+    '╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌',
+    '',
+    'Do you want to proceed?',
+    '❯ 1. Yes',
+    '  2. Yes, and don’t ask again for: docker exec *',
+    '  3. No',
+    '',
+    'tab to amend · esc to cancel',
+  ];
+  const p = parsePermissionPrompt(screen);
+  assert.equal(p.title, 'Bash command · unsandboxed');
+  assert.equal(p.question, 'Do you want to proceed?');
+  assert.deepEqual(p.options, [{ n: 1, label: 'Yes' }, { n: 2, label: 'Yes, and don’t ask again for: docker exec *' }, { n: 3, label: 'No' }]);
+  assert.equal(p.selected, 1);
+  assert.match(p.context, /docker exec db ping/);
+});
+
+test('no permission menu: plain output, a question without answers, or a lone option', () => {
+  assert.equal(parsePermissionPrompt(['hello', '1. a list item', '2. another']), null);
+  assert.equal(parsePermissionPrompt(['Do you want to proceed?', '', 'tab to amend']), null);
+  assert.equal(parsePermissionPrompt(['Do you want to proceed?', '❯ 1. Yes']), null);
+  assert.equal(parsePermissionPrompt([]), null);
 });

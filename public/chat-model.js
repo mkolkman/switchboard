@@ -240,7 +240,45 @@
     });
   }
 
-  const api = { questionKeys, questionAnswered, chatMessages, promptText, toolSummary, toolsLabel, replyLayout, foldLabel, threadOwnEntries, threadsByAnchor };
+  /**
+   * The permission menu a terminal shows ("Do you want to proceed?" with numbered answers), from the
+   * screen's lines, or null. These menus are not in the transcript, so the chat reads them off the
+   * screen. { title, context, question, options: [{ n, label }], selected } where `context` is what
+   * the menu is about (the command, the edit) and `selected` the option under the cursor.
+   */
+  function parsePermissionPrompt(lines) {
+    const rows = (lines || []).map(l => String(l || '').replace(/\s+$/, ''));
+    const option = (l) => /^\s*(?:[❯>›]\s*)?(\d+)\.\s+(\S.*)$/.exec(l);
+    // The last question on screen that is followed by 1., 2., ...
+    for (let q = rows.length - 1; q >= 0; q--) {
+      const ask = /^\s*(Do you want to\b.*\?)\s*$/.exec(rows[q]);
+      if (!ask) continue;
+      const options = [];
+      let selected = null;
+      for (let i = q + 1; i < rows.length; i++) {
+        if (!rows[i].trim()) { if (options.length) break; continue; }
+        const m = option(rows[i]);
+        if (!m || Number(m[1]) !== options.length + 1) break;
+        if (/^\s*[❯>›]/.test(rows[i])) selected = options.length + 1;
+        options.push({ n: Number(m[1]), label: m[2].trim() });
+      }
+      if (options.length < 2) return null;
+      // Above the question: up to the line of dashes or box that opens the dialog.
+      const context = [];
+      for (let i = q - 1; i >= 0 && context.length < 25; i--) {
+        if (/^[\s─━]{8,}$/.test(rows[i]) && context.some(l => l.trim())) break;
+        if (/^[\s╌╍┄┅┈┉-]{8,}$/.test(rows[i])) continue; // the dotted frame round a command
+        context.unshift(rows[i].replace(/^\s*[│|]\s?/, ''));
+      }
+      while (context.length && !context[0].trim()) context.shift();
+      while (context.length && !context[context.length - 1].trim()) context.pop();
+      const title = (context.find(l => l.trim()) || '').trim();
+      return { title, context: context.slice(1).join('\n').replace(/^\n+/, ''), question: ask[1], options, selected };
+    }
+    return null;
+  }
+
+  const api = { parsePermissionPrompt, questionKeys, questionAnswered, chatMessages, promptText, toolSummary, toolsLabel, replyLayout, foldLabel, threadOwnEntries, threadsByAnchor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else Object.assign(root, api);
 })(typeof window !== 'undefined' ? window : globalThis);

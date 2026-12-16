@@ -246,6 +246,56 @@ function chatQuestionHtml(p) {
   return `<div class="chat-question" data-question="${chatAttr(p.id)}"><div class="chat-q-h">Question for you</div>${qs}${foot}</div>`;
 }
 
+// --- Permission prompts ---
+// "Do you want to proceed?" with Yes / Yes, and don't ask again / No. Claude Code shows it in the
+// terminal only, so it is not in the transcript: it is read off the terminal's screen, and an
+// answer is the number key the menu itself takes.
+
+const chatPermSent = new Map(); // session id → the prompt answered, until the screen moves on
+
+/** The permission menu a running session shows on its terminal now, or null. */
+function chatTerminalPrompt(id) {
+  if (!id || !chatIsRunning(id)) return null;
+  const term = openSessions.get(id)?.terminal;
+  const buf = term?.buffer?.active;
+  if (!buf) return null;
+  const lines = [];
+  for (let y = Math.max(0, buf.length - 60); y < buf.length; y++) lines.push(buf.getLine(y)?.translateToString(true) || '');
+  const p = parsePermissionPrompt(lines);
+  if (!p) { chatPermSent.delete(id); return null; }
+  return { ...p, key: `${p.title}|${p.question}|${p.context}` };
+}
+
+function chatPermissionHtml(id) {
+  const p = chatTerminalPrompt(id);
+  if (!p) return '';
+  const sent = chatPermSent.get(id) === p.key;
+  const opts = p.options.map(o => {
+    const inner = `<span class="chat-q-num">${o.n}</span><span class="chat-q-body"><span class="chat-q-label">${escapeHtml(o.label)}</span></span>`;
+    return sent ? `<div class="chat-q-opt${p.selected === o.n ? ' is-on' : ''}">${inner}</div>`
+      : `<button type="button" class="chat-q-opt is-live${p.selected === o.n ? ' is-on' : ''}" data-perm-opt="${chatAttr(id)}:${o.n}" data-perm-key="${chatAttr(p.key)}">${inner}</button>`;
+  }).join('');
+  return `<div class="chat-question chat-question--perm">
+    <div class="chat-q-h">Claude asks permission${p.title ? ` · ${escapeHtml(p.title)}` : ''}</div>
+    ${p.context ? `<pre class="chat-perm-ctx">${escapeHtml(p.context)}</pre>` : ''}
+    <div class="chat-q"><div class="chat-q-text">${escapeHtml(p.question)}</div><div class="chat-q-opts">${opts}</div></div>
+    ${sent ? '<div class="chat-q-answer chat-q-answer--open">Sending your answer…</div>' : ''}
+  </div>`;
+}
+
+function chatBindPermissions() {
+  sessionChatEl.querySelectorAll('[data-perm-opt]').forEach(btn => {
+    btn.onclick = async () => {
+      const [sid, n] = btn.dataset.permOpt.split(':');
+      chatPermSent.set(sid, btn.dataset.permKey);
+      renderChatMain();
+      window.api.sendInput(sid, n);
+      // The menu leaves the screen once Claude has the answer; allow a retry if it never does.
+      setTimeout(() => { if (chatPermSent.get(sid) === btn.dataset.permKey) { chatPermSent.delete(sid); renderChatMain(); } }, 15000);
+    };
+  });
+}
+
 /** Answers the question in the session's terminal menu, key by key. */
 async function chatAnswerQuestion(p) {
   const sid = chatLiveQuestions.get(p.id);
@@ -452,7 +502,7 @@ function renderChatMain({ scrollToEnd = false } = {}) {
 
   sessionChatEl.innerHTML = `
     <div class="chat-pane chat-pane--main">
-      <div class="chat-body" data-scroll="main">${body}${chatWorkingHtml(id)}</div>
+      <div class="chat-body" data-scroll="main">${body}${chatPermissionHtml(id)}${chatWorkingHtml(id)}</div>
       ${t && !t.error ? chatSuggestHtml(id) : ''}
       ${chatComposerHtml('main', `Message ${sessionTitle(session)}`)}
     </div>
@@ -460,6 +510,7 @@ function renderChatMain({ scrollToEnd = false } = {}) {
 
   chatBind(session);
   chatBindQuestions();
+  chatBindPermissions();
   if (snap.other) {
     const el = [...sessionChatEl.querySelectorAll('[data-q-other]')].find(i => i.dataset.qOther === snap.other.qi && i.closest('[data-question]').dataset.question === snap.other.q);
     if (el) { el.focus(); el.setSelectionRange(snap.other.pos, snap.other.pos); }
@@ -490,7 +541,7 @@ function chatThreadPaneHtml(parent) {
     const msgs = chatThreadMessages({ sessionId: th.sessionId, threadAt: th.anchor });
     body = msgs === null ? '<div class="chat-empty">Loading…</div>'
       : msgs.map(m => chatMessageHtml(m, { inThread: true })).join('') || '<div class="chat-empty">No replies yet.</div>';
-    body += chatWorkingHtml(th.sessionId);
+    body += chatPermissionHtml(th.sessionId) + chatWorkingHtml(th.sessionId);
   }
   return `<div class="chat-pane chat-pane--thread">
     <div class="chat-head">
@@ -740,7 +791,7 @@ async function chatTick() {
   const changed = await chatRefreshOpen();
   // Busy and running come from elsewhere; re-render when they change too.
   const ids = [chatState.selectedId, chatState.thread?.sessionId].filter(Boolean);
-  const states = ids.map(i => `${chatIsBusy(i)}${chatIsRunning(i)}`).join();
+  const states = ids.map(i => `${chatIsBusy(i)}${chatIsRunning(i)}${chatTerminalPrompt(i)?.key || ''}${chatPermSent.get(i) || ''}`).join();
   if (changed || states !== chatLastStates) {
     chatLastStates = states;
     renderChatMain();
