@@ -476,6 +476,33 @@ registerSessionSplit('projects', {
   hide: () => leaveSessionSplit(),
 });
 
+/**
+ * Starts a session from a project's Plan tab (a ticket, a todo, the next wayfinder ticket) beside the
+ * plan, as a PR's session is, with the way back to it: the plan stays in view, so the next session
+ * is one click away instead of via the Sessions tab. Anywhere else it starts as before.
+ */
+async function launchBesidePlan(project, target, options) {
+  if (project?.isGithubView || activeTab !== 'projects') return launchNewSession(target, options);
+  const origin = sessionPlaceHere();
+  projectSplitNext = true;
+  let sessionId;
+  try { sessionId = await launchNewSession(target, options, { focus: true }); } finally { projectSplitNext = false; }
+  if (sessionId) {
+    rememberSessionOrigin(sessionId, origin);
+    projectSplitSessions.add(sessionId);
+  }
+  return sessionId;
+}
+
+/** Opens an existing session beside the project's plan, with the way back to it. */
+function openSessionBesidePlan(session, project) {
+  if (project && !project.isGithubView && activeTab === 'projects') {
+    rememberSessionOrigin(session.sessionId);
+    projectSplitSessions.add(session.sessionId);
+  }
+  openSession(session);
+}
+
 function sessionSplitActive() {
   return mainEl.classList.contains('pr-walk') || [...sessionSplits.values()].some(spec => mainEl.classList.contains(spec.className));
 }

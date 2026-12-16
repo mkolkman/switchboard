@@ -1529,7 +1529,7 @@ function startItemRows(project, prompt, planItem) {
     options.runtime = runtime;
     options.initialPrompt = prompt;
     options.planItem = planItem;
-    launchNewSession(target, options);
+    launchBesidePlan(project, target, options);
   };
   return [
     { label: 'Claude', icon: ICONS.claude(14), onClick: () => launch('claude') },
@@ -1552,11 +1552,11 @@ function linkedBadge(project, data, kind, text) {
   badge.textContent = `${linked.length} session${linked.length === 1 ? '' : 's'}`;
   badge.onclick = (e) => {
     e.stopPropagation();
-    if (linked.length === 1) { openSession(linked[0].session); return; }
+    if (linked.length === 1) { openSessionBesidePlan(linked[0].session, project); return; }
     showContextMenu([{ head: 'Sessions that worked on this' }, ...linked.map(({ session, link }) => ({
       label: sessionTitle(session), icon: cliIcon(session, 13),
       hint: `${link.kind === 'started' ? 'started' : 'ticked'} · ${formatDate(new Date(link.at))}`,
-      onClick: () => openSession(session),
+      onClick: () => openSessionBesidePlan(session, project),
     }))], { anchor: e.currentTarget });
   };
   return badge;

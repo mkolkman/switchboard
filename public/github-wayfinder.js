@@ -153,6 +153,6 @@ async function startWayfinderSession(project, result, ticket) {
   delete options.worktreeName;
   // Linked like a PR session (startPrSession), so the ticket shows the session.
   options.planItem = { file: 'todos', itemText: githubItemKey(ticket) };
-  const sessionId = await launchNewSession(target, options, { focus: true });
+  const sessionId = await launchBesidePlan(project, target, options);
   if (sessionId) loadProjectPlan(project).catch(() => {});
 }

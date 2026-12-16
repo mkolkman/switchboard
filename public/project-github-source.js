@@ -192,7 +192,7 @@ async function launchGithubItem(project, runtime, { repo, prompt, itemText }) {
   if (itemText) options.planItem = { file: 'todos', itemText };
   delete options.worktree;
   delete options.worktreeName;
-  launchNewSession(target, options);
+  launchBesidePlan(project, target, options);
 }
 
 function showGithubStartMenu(project, spec, anchor) {
