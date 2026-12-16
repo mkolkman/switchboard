@@ -65,7 +65,7 @@ test('shapeBusiness: per product, now and one window back, app medians only', ()
   assert.deepEqual(products.nohrd.workouts.channels.commercial['7d'], { now: 40, before: null });
 });
 
-const { comparisonOf, keepAlertSeries, ruleCondition } = require('../grafana');
+const { comparisonOf, keepAlertSeries, ruleCondition, ruleQuery } = require('../grafana');
 
 test('comparisonOf: a query of X against X a while back gives X and the offset', () => {
   const x = 'sum by (env, operation_name) (rate(mlc_graphql_operation_duration_seconds_count{env="prod"}[15m]))';
@@ -87,4 +87,22 @@ test('ruleCondition: the threshold of the rule\'s condition', () => {
   const rule = { condition: 'C', data: [{ refId: 'A', model: { expr: 'x' } }, { refId: 'C', model: { type: 'threshold', conditions: [{ evaluator: { type: 'outside_range', params: [0.25, 5] } }] } }] };
   assert.deepEqual(ruleCondition(rule), { type: 'outside_range', params: [0.25, 5] });
   assert.equal(ruleCondition({ condition: 'B', data: [{ refId: 'B', model: { type: 'math' } }] }), null);
+});
+
+test('ruleQuery: the data query the rule\'s condition rests on, through reduce and math', () => {
+  const data = [
+    { refId: 'A', datasourceUid: 'prom', model: { expr: 'a' } },
+    { refId: 'B', datasourceUid: 'prom', model: { expr: 'b' } },
+    { refId: 'C', datasourceUid: '__expr__', model: { type: 'threshold', expression: 'B' } },
+  ];
+  assert.equal(ruleQuery({ condition: 'C', data }), 'b');
+  const chain = [
+    { refId: 'A', datasourceUid: 'prom', model: { expr: 'a' } },
+    { refId: 'R', datasourceUid: '__expr__', model: { type: 'reduce', expression: 'A' } },
+    { refId: 'M', datasourceUid: '__expr__', model: { type: 'math', expression: '$R > 0' } },
+  ];
+  assert.equal(ruleQuery({ condition: 'M', data: chain }), 'a');
+  // Without a reference to follow: the first data query.
+  assert.equal(ruleQuery({ condition: 'X', data }), 'a');
+  assert.equal(ruleQuery({ condition: 'C', data: [] }), null);
 });

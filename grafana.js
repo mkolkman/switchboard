@@ -119,20 +119,42 @@ function ruleCondition(rule) {
   return evaluator?.type ? { type: evaluator.type, params: (evaluator.params || []).map(Number).filter(Number.isFinite) } : null;
 }
 
+/**
+ * The data query a rule's condition rests on, from its definition, or null.
+ * Grafana's rules list joins all of a rule's data queries with " | ", which no
+ * datasource can run, so the graph runs this one. It follows the condition's
+ * expressions (threshold, reduce: a refId; math: "$A") down to a data query,
+ * and takes the first data query when there is nothing to follow.
+ */
+function ruleQuery(rule) {
+  const nodes = new Map((rule?.data || []).map(d => [d.refId, d]));
+  const isData = (d) => d && d.datasourceUid !== '__expr__';
+  const seen = new Set();
+  let node = nodes.get(rule?.condition);
+  while (node && !isData(node) && !seen.has(node.refId)) {
+    seen.add(node.refId);
+    const expression = String(node.model?.expression || '');
+    const ref = nodes.has(expression) ? expression : /\$\{?([A-Za-z_]\w*)/.exec(expression)?.[1];
+    node = nodes.get(ref);
+  }
+  const data = isData(node) ? node : (rule?.data || []).find(isData);
+  return data?.model?.expr || null;
+}
+
 // The rules' definitions change rarely: read again after this long.
 const RULE_DEFS_MS = 5 * 60 * 1000;
-let ruleDefs = { at: 0, conditions: new Map() };
+let ruleDefs = { at: 0, rules: new Map() };
 
-/** Each rule's condition by uid; an empty map when the definitions cannot be read. */
-async function ruleConditions() {
-  if (Date.now() - ruleDefs.at < RULE_DEFS_MS) return ruleDefs.conditions;
+/** Each rule's { condition, query } by uid; an empty map when the definitions cannot be read. */
+async function ruleDefinitions() {
+  if (Date.now() - ruleDefs.at < RULE_DEFS_MS) return ruleDefs.rules;
   try {
     const rules = await api('/api/v1/provisioning/alert-rules');
-    ruleDefs = { at: Date.now(), conditions: new Map((rules || []).map(r => [r.uid, ruleCondition(r)])) };
+    ruleDefs = { at: Date.now(), rules: new Map((rules || []).map(r => [r.uid, { condition: ruleCondition(r), query: ruleQuery(r) }])) };
   } catch {
-    ruleDefs = { at: Date.now() - RULE_DEFS_MS + 60 * 1000, conditions: ruleDefs.conditions };
+    ruleDefs = { at: Date.now() - RULE_DEFS_MS + 60 * 1000, rules: ruleDefs.rules };
   }
-  return ruleDefs.conditions;
+  return ruleDefs.rules;
 }
 
 /**
@@ -141,21 +163,23 @@ async function ruleConditions() {
  * labels, annotations, activeAt, value, platform, apps, instances, condition }.
  */
 async function getAlerts() {
-  const [data, conditions] = await Promise.all([api('/api/prometheus/grafana/api/v1/rules'), ruleConditions()]);
+  const [data, definitions] = await Promise.all([api('/api/prometheus/grafana/api/v1/rules'), ruleDefinitions()]);
   const rules = [];
   for (const group of data?.data?.groups || []) {
     for (const r of group.rules || []) {
       const alerts = r.alerts || [];
       const active = alerts.filter(a => /firing|alerting|pending/i.test(a.state || ''));
       const state = String(r.state || 'inactive').toLowerCase();
+      const uid = r.uid || r.labels?.__alert_rule_uid__;
+      const def = definitions.get(uid);
       rules.push({
-        uid: r.uid || r.labels?.__alert_rule_uid__ || `${group.name}/${r.name}`,
+        uid: uid || `${group.name}/${r.name}`,
         title: r.name,
         group: group.name,
         folder: group.file || '',
         state: state === 'alerting' ? 'firing' : state,
         health: r.health || '',
-        query: r.query || '',
+        query: def?.query || r.query || '',
         labels: Object.fromEntries(Object.entries(r.labels || {}).filter(([k]) => !k.startsWith('__'))),
         // The rule's annotations are templates; a firing instance carries them filled in.
         annotations: active[0]?.annotations || r.annotations || {},
@@ -164,7 +188,7 @@ async function getAlerts() {
         instances: active.map(a => ({ state: /alerting|firing/i.test(a.state || '') ? 'firing' : String(a.state || '').toLowerCase(), labels: a.labels || {}, activeAt: a.activeAt || null, value: a.value ?? null })),
         platform: alertPlatform(`${r.query || ''} ${JSON.stringify(r.labels || {})}`),
         apps: alertApps(r.query),
-        condition: conditions.get(r.uid) || null,
+        condition: def?.condition || null,
       });
     }
   }
@@ -549,6 +573,6 @@ function asResult(promise) {
 module.exports = {
   PLATFORMS, DEFAULT_URL, URL_SERVICE, TOKEN_SERVICE, ACCOUNT,
   getConfig, saveConfig, getAlerts, getTargets, getDashboards, getVitals, getLogs, getLogContext, getAlertSeries, getBusiness, serverFlags,
-  shapeBusiness, businessQueries, comparisonOf, keepAlertSeries, seriesOfInstance, ruleCondition,
+  shapeBusiness, businessQueries, comparisonOf, keepAlertSeries, seriesOfInstance, ruleCondition, ruleQuery,
   alertPlatform, alertApps, logQuery, serviceOf, sessionToolsNote, asResult,
 };
