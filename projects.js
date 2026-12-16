@@ -22,6 +22,7 @@ const path = require('path');
 const crypto = require('crypto');
 const git = require('./git');
 const githubTracker = require('./github-tracker');
+const gitGraphService = require('./git-graph-service');
 const planParser = require('./public/plan-parser');
 const sessionConfig = require('./public/session-config');
 
@@ -939,6 +940,58 @@ function worktreeParentFor(folderPath) {
   return folder?.sourcePath || null;
 }
 
+/**
+ * Attach a worktree that already exists (made in the Worktrees tab, by Claude,
+ * or by hand) as a worktree folder of the project. Git is not run: the
+ * caller has checked that folderPath is a worktree of sourcePath.
+ */
+async function registerWorktreeFolder(projectId, { path: folderPath, sourcePath, branch } = {}) {
+  const row = db.getProject(projectId);
+  if (!row) return { error: 'Project not found' };
+  const target = typeof folderPath === 'string' ? path.resolve(folderPath) : '';
+  const source = typeof sourcePath === 'string' ? path.resolve(sourcePath) : '';
+  if (!target || !isDirectory(target)) return { error: `Not a directory: ${folderPath}` };
+  if (!source || !isDirectory(source)) return { error: `Not a directory: ${sourcePath}` };
+  const existing = db.listProjectFolders(projectId);
+  if (existing.some(f => realOrResolved(f.path) === realOrResolved(target))) return { error: 'That folder is already attached' };
+  const sortOrder = existing.reduce((max, f) => Math.max(max, f.sortOrder || 0), -1) + 1;
+  const folder = { path: target, mode: 'worktree', sourcePath: source, branch: typeof branch === 'string' ? branch : '' };
+  db.upsertProjectFolder({ projectId, ...folder, sortOrder });
+  db.updateProject(projectId, { modified: new Date().toISOString() });
+  await syncProjectBrief(projectId);
+  notifyRendererProjectsChanged();
+  return { ok: true, project: loadProjectNode(projectId), folder };
+}
+
+/**
+ * A folder of the project moved on disk (git worktree move): carry its row,
+ * and the default and track cwds that pointed inside it, to the new path.
+ * Sessions keep the cwd they ran in; only what starts new sessions moves.
+ */
+async function moveFolderPath(projectId, fromPath, toPath) {
+  const row = db.getProject(projectId);
+  if (!row) return { error: 'Project not found' };
+  const from = path.resolve(String(fromPath || ''));
+  const to = path.resolve(String(toPath || ''));
+  const moveInside = (cwd) => {
+    if (!cwd) return null;
+    const resolved = path.resolve(cwd);
+    if (resolved !== from && !isInside(resolved, from)) return null;
+    return path.join(to, path.relative(from, resolved));
+  };
+  const folder = db.listProjectFolders(projectId).find(f => path.resolve(f.path) === from);
+  if (folder) {
+    db.deleteProjectFolder(projectId, folder.path);
+    db.upsertProjectFolder({ ...folder, projectId, path: to });
+  }
+  const defaultCwd = moveInside(row.defaultCwd);
+  if (defaultCwd) db.updateProject(projectId, { defaultCwd });
+  db.updateProject(projectId, { modified: new Date().toISOString() });
+  if (folder) await syncProjectBrief(projectId);
+  notifyRendererProjectsChanged();
+  return { ok: true, moved: !!folder, project: loadProjectNode(projectId) };
+}
+
 // --- Launch context ---
 
 /**
@@ -1256,7 +1309,7 @@ function legacyScheduleConfig(cli = {}) {
     addDirs: cli['add-dirs'] || '',
     dangerouslySkipPermissions: false,
     worktree: false, worktreeName: '', chrome: false, mcpEmulation: false,
-    preLaunchCmd: '',
+    preLaunchCmd: '', customArgs: '',
     // The old runner passed --model. Effort did not exist, so it is pinned
     // unset rather than picking up a folder default the old run never had.
     model: cli.model || '',
@@ -1673,11 +1726,55 @@ async function projectGitDiff(projectId, folderPath, filePath) {
   return { ok: true, ...(await git.fileDiff(folder.path, filePath)) };
 }
 
+// --- Git Graph tab (read-only): every function re-checks the exact same
+// attached-folder boundary as projectGitDiff above before doing anything
+// with folderPath. Payload assembly lives one layer down in
+// git-graph-service.js; this section stays a thin boundary. ---
+
+/** Throws the same way projectGitDiff does when folderPath is not attached to projectId. */
+function requireAttachedFolder(projectId, folderPath) {
+  if (!db.getProject(projectId)) throw new Error('Project not found');
+  const folder = db.listProjectFolders(projectId).find(item => item.path === folderPath);
+  if (!folder) throw new Error('Repository is not attached to this project');
+  return folder;
+}
+
+/** Commits+refs+stashes+uncommitted for the Git Graph tab, paged. */
+async function projectGitGraph(projectId, folderPath, opts) {
+  const folder = requireAttachedFolder(projectId, folderPath);
+  gitGraphService.ensureRepoWatch(folder.path).catch(() => {});
+  return gitGraphService.getProjectGitGraph(folder.path, opts || {});
+}
+
+/** Full detail (body, file list) for one commit. */
+async function projectGitGraphCommitDetail(projectId, folderPath, hash) {
+  const folder = requireAttachedFolder(projectId, folderPath);
+  return gitGraphService.getGitGraphCommitDetail(folder.path, hash);
+}
+
+/** File list for the Comparison view between two revisions (or the working tree). */
+async function projectGitGraphCompareDetail(projectId, folderPath, fromHash, toHash) {
+  const folder = requireAttachedFolder(projectId, folderPath);
+  return gitGraphService.getGitGraphCompareDetail(folder.path, fromHash, toHash);
+}
+
+async function projectGitGraphFileAtRevision(projectId, folderPath, rev, filePath) {
+  const folder = requireAttachedFolder(projectId, folderPath);
+  return gitGraphService.getGitGraphFileAtRevision(folder.path, rev, filePath);
+}
+
+async function projectGitGraphFileDiffBetween(projectId, folderPath, fromRev, toRevOrNull, filePath) {
+  const folder = requireAttachedFolder(projectId, folderPath);
+  return gitGraphService.getGitGraphFileDiffBetween(folder.path, fromRev, toRevOrNull, filePath);
+}
+
 module.exports = {
   init,
   projectsRoot, slugify, uniqueSlug, defaultBrief,
   createProject, updateProject, deleteProject, attachFolder, detachFolder,
   folderGitStatus, folderGitInfo, projectGitInfo, projectGitDiff,
+  projectGitGraph, projectGitGraphCommitDetail, projectGitGraphCompareDetail,
+  projectGitGraphFileAtRevision, projectGitGraphFileDiffBetween,
   syncProjectBrief, syncAllProjectBriefs, saveBrief, createProjectFile, addProjectFiles, listAddedFiles, listRecentProjectFiles,
   launchContext, mergeAddDirs, worktreeParentFor,
   PROJECT_FILES, ADDED_FILES_DIR,
@@ -1685,6 +1782,7 @@ module.exports = {
   initPlanWatch, refreshPlanWatchers, stopPlanWatchers,
   listTemplates, templatesRoot, renderTemplateText, editPlanItem,
   listEnvFiles, defaultEnvSelection, copyEnvFiles,
+  registerWorktreeFolder, moveFolderPath, realOrResolved, isInside,
   listSchedules, createSchedule, updateSchedule, deleteSchedule, resolveScheduleLaunch, resolveScheduleContext,
   dueSchedules, missedSchedules, recordScheduleRun, importLegacySchedules, schedulePausedReason,
   assignSession, recordLaunchAssignment,

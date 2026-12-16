@@ -1009,6 +1009,12 @@ function closeDb() {
   try { db.close(); } catch {}
 }
 
+// Read/modify/write settings used by the index worker must not overwrite a
+// preference saved by the UI between the read and write.
+function withImmediateTransaction(fn) {
+  return db.transaction(fn).immediate();
+}
+
 module.exports = {
   isAutoStartedSession,
   DATA_DIR,
@@ -1028,4 +1034,5 @@ module.exports = {
   setSessionAssignment, copySessionAssignment, moveSessionAssignment,
   insertPlanLink, listPlanLinks, rekeyPlanLinks, addSessionLink, listSessionLinks, rekeySessionLinks,
   closeDb,
+  withImmediateTransaction,
 };

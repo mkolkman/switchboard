@@ -687,7 +687,15 @@ const { deriveProjectPath } = claudeHarness;
 
 // Session cache → session-cache.js
 const sessionCache = require('./session-cache');
+const { SessionIndexer } = require('./session-indexer');
+const sessionIndexer = new SessionIndexer({
+  projectsDir: PROJECTS_DIR,
+  onStatus: (text, type) => sessionCache.sendStatus(text, type),
+  onChanged: () => sessionCache.notifyRendererProjectsChanged('sessions'),
+  onError: err => log.error('[indexer]', err),
+});
 sessionCache.init({
+  indexer: sessionIndexer,
   PROJECTS_DIR,
   activeSessions,
   getMainWindow: () => mainWindow,
@@ -725,6 +733,14 @@ projects.initPlanWatch({
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args);
   },
 });
+// --- Git Graph tab: read-only commit graph service ---
+const gitGraphService = require('./git-graph-service');
+gitGraphService.init({
+  log,
+  send: (channel, ...args) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args);
+  },
+});
 
 // --- IPC: browse-folder ---
 ipcMain.handle('browse-folder', async () => {
@@ -737,7 +753,7 @@ ipcMain.handle('browse-folder', async () => {
 });
 
 // --- IPC: add-project ---
-ipcMain.handle('add-project', (_event, projectPath) => {
+ipcMain.handle('add-project', async (_event, projectPath) => {
   try {
     // Validate the path exists and is a directory
     const stat = fs.statSync(projectPath);
@@ -770,7 +786,7 @@ ipcMain.handle('add-project', (_event, projectPath) => {
     }
 
     // Immediately index the new folder so it's in cache before frontend renders
-    refreshFolder(folder);
+    await refreshFolder(folder);
     notifyRendererProjectsChanged();
 
     return { ok: true, folder, projectPath };
@@ -1159,6 +1175,15 @@ ipcMain.handle('get-project-git-status', guarded((id, opts) => projects.folderGi
 ipcMain.handle('get-project-git-info', guarded((id) => projects.projectGitInfo(id)));
 ipcMain.handle('get-project-git-diff', guarded((id, folderPath, filePath) => projects.projectGitDiff(id, folderPath, filePath)));
 ipcMain.handle('get-folder-git-status', guarded((folderPath) => projects.folderGitInfo(String(folderPath || ''))));
+
+// --- IPC: Git Graph tab (read-only) ---
+// Every handler delegates one line into projects.js, same shape as the four
+// git handlers above; projects.js re-checks the attached-folder boundary.
+ipcMain.handle('get-project-git-graph', guarded((id, folderPath, opts) => projects.projectGitGraph(id, String(folderPath || ''), opts || {})));
+ipcMain.handle('get-git-graph-commit-detail', guarded((id, folderPath, hash) => projects.projectGitGraphCommitDetail(id, String(folderPath || ''), hash)));
+ipcMain.handle('get-git-graph-compare-detail', guarded((id, folderPath, fromHash, toHash) => projects.projectGitGraphCompareDetail(id, String(folderPath || ''), fromHash, toHash)));
+ipcMain.handle('get-git-graph-file-at-revision', guarded((id, folderPath, rev, filePath) => projects.projectGitGraphFileAtRevision(id, String(folderPath || ''), rev, filePath)));
+ipcMain.handle('get-git-graph-file-diff-between', guarded((id, folderPath, fromRev, toRevOrNull, filePath) => projects.projectGitGraphFileDiffBetween(id, String(folderPath || ''), fromRev, toRevOrNull, filePath)));
 // The .env files a folder has, and the ones the dialog ticks by default,
 // so a new worktree can be offered its repository's local environment.
 ipcMain.handle('list-env-files', guarded((folderPath) => ({
@@ -1176,6 +1201,30 @@ ipcMain.handle('append-plan-item', guarded((id, kind, text) => projects.appendPl
 ipcMain.handle('edit-plan-item', guarded((id, kind, line, text) => projects.editPlanItem(id, kind, line, text)));
 ipcMain.handle('adopt-plan', guarded((id, filename, opts) => projects.adoptPlan(id, filename, opts || {})));
 ipcMain.handle('list-templates', guarded(() => projects.listTemplates()));
+
+// --- IPC: Worktrees tab ---
+// worktrees.js checks every path against the project's repositories itself.
+const worktrees = require('./worktrees');
+worktrees.init({ db: dbModule, log, projects });
+const wtPath = (value) => String(value || '');
+ipcMain.handle('get-project-worktrees', guarded((id) => worktrees.listProjectWorktrees(id)));
+ipcMain.handle('get-worktree-settings', guarded((id) => worktrees.getSettings(id)));
+ipcMain.handle('set-worktree-settings', guarded((id, patch) => worktrees.setSettings(id, patch || {})));
+ipcMain.handle('list-worktree-branches', guarded((id, repoPath) => worktrees.listRepoBranches(id, wtPath(repoPath))));
+ipcMain.handle('suggest-worktree-path', guarded((id, repoPath, ref) => worktrees.suggestWorktreePath(id, wtPath(repoPath), String(ref || ''))));
+ipcMain.handle('worktree-create', guarded((id, spec) => worktrees.createWorktree(id, spec || {})));
+ipcMain.handle('worktree-run-post-create', guarded((id, worktreePath) => worktrees.runPostCreate(id, wtPath(worktreePath))));
+ipcMain.handle('worktree-remove', guarded((id, worktreePath, opts) => worktrees.removeWorktree(id, wtPath(worktreePath), opts || {})));
+ipcMain.handle('worktree-delete-branch', guarded((id, repoPath, branch, opts) => worktrees.deleteBranch(id, wtPath(repoPath), String(branch || ''), opts || {})));
+ipcMain.handle('worktree-merged', guarded((id, repoPath, base) => worktrees.mergedWorktrees(id, wtPath(repoPath), String(base || ''))));
+ipcMain.handle('worktree-lock', guarded((id, worktreePath, reason) => worktrees.lockWorktree(id, wtPath(worktreePath), String(reason || ''))));
+ipcMain.handle('worktree-unlock', guarded((id, worktreePath) => worktrees.unlockWorktree(id, wtPath(worktreePath))));
+ipcMain.handle('worktree-move', guarded((id, worktreePath, newPath) => worktrees.moveWorktree(id, wtPath(worktreePath), wtPath(newPath))));
+ipcMain.handle('worktree-repair', guarded((id, repoPath, paths) => worktrees.repairWorktrees(id, wtPath(repoPath), Array.isArray(paths) ? paths.map(String) : [])));
+ipcMain.handle('worktree-prune-preview', guarded((id, repoPath) => worktrees.prunePreview(id, wtPath(repoPath))));
+ipcMain.handle('worktree-prune', guarded((id, repoPath, opts) => worktrees.pruneWorktrees(id, wtPath(repoPath), opts || {})));
+ipcMain.handle('worktree-attach', guarded((id, worktreePath) => worktrees.attachToProject(id, wtPath(worktreePath))));
+ipcMain.handle('worktree-detach', guarded((id, worktreePath) => worktrees.detachFromProject(id, wtPath(worktreePath))));
 
 // --- IPC: get-projects ---
 ipcMain.handle('open-external', (_event, url) => {
@@ -1312,7 +1361,7 @@ ipcMain.handle('unwatch-file', (_event, filePath) => {
 
 ipcMain.handle('get-projects', (_event, showArchived) => {
   try {
-    const needsPopulate = !isCachePopulated() || !isSearchIndexPopulated();
+    const needsPopulate = !sessionIndexer.initialComplete && (!isCachePopulated() || !isSearchIndexPopulated());
 
     if (needsPopulate) {
       populateCacheViaWorker();
@@ -2579,6 +2628,15 @@ ipcMain.handle('open-terminal', async (_event, sessionId, projectPath, isNew, se
       const launchArgs = withLaunchFlags(cliArgs, launchFlags);
       let claudeCmd = harness.binary;
       if (launchArgs.length) claudeCmd += ' ' + quoteArgvForShell(shell, launchArgs);
+      // customArgs is raw shell too, like preLaunchCmd below: the user's shell
+      // does the quoting, e.g. --settings '{"outputStyle": "Learning"}'
+      if (sessionOptions?.customArgs) {
+        const custom = String(sessionOptions.customArgs);
+        if (/[\r\n]/.test(custom)) {
+          return { ok: false, error: 'customArgs must not contain newlines' };
+        }
+        claudeCmd += ' ' + custom;
+      }
       if (pre) claudeCmd = pre + ' ' + claudeCmd;
 
       const ptyEnv = {
@@ -2861,9 +2919,7 @@ function startProjectsWatcher() {
       if (fs.existsSync(folderPath)) {
         detectSessionTransitions(folder);
         refreshFolder(folder);
-      } else {
-        deleteCachedFolder(folder);
-      }
+      } else refreshFolder(folder);
       changed = true;
     }
 

@@ -169,6 +169,59 @@ test('setGitChangesViewMode swallows a throwing localStorage', () => {
   assert.doesNotThrow(() => ctx.setGitChangesViewMode('tree'));
 });
 
+test('the Git workspace defaults to Changes and remembers its view per project', () => {
+  const ctx = loadContext();
+  assert.equal(ctx.projectGitView('one'), 'changes');
+  ctx.setProjectGitView('one', 'history');
+  assert.equal(ctx.projectGitView('one'), 'history');
+  assert.equal(ctx.projectGitView('two'), 'changes');
+  ctx.setProjectGitView('one', 'unknown');
+  assert.equal(ctx.projectGitView('one'), 'history');
+});
+
+test('switching Git views carries the selected repository in both directions', () => {
+  const ctx = loadContext();
+  const history = { selectedRepo: null };
+  ctx.gitGraphState = () => history;
+  ctx.gitTabState('project').selectedRepo = '/repo/from-changes';
+
+  ctx.setProjectGitView('project', 'history');
+  assert.equal(history.selectedRepo, '/repo/from-changes');
+
+  history.selectedRepo = '/repo/from-history';
+  ctx.setProjectGitView('project', 'changes');
+  assert.equal(ctx.gitTabState('project').selectedRepo, '/repo/from-history');
+});
+
+test('Git workspace navigation exposes Changes and History as accessible subviews', () => {
+  const ctx = loadContext();
+  const changes = ctx.gitWorkspaceNavHtml('changes');
+  assert.match(changes, /role="tablist" aria-label="Git view"/);
+  assert.match(changes, /data-git-view="changes"[^>]*aria-selected="true"/);
+  assert.match(changes, /data-git-view="history"[^>]*aria-selected="false"/);
+
+  const history = ctx.gitWorkspaceNavHtml('history');
+  assert.match(history, /data-git-view="history"[^>]*aria-selected="true"/);
+  assert.match(history, /id="git-workspace-history-tab"/);
+});
+
+test('Changes keeps the latest-commit summary but no longer repeats a Recent commits section', () => {
+  const ctx = loadContext();
+  const body = { innerHTML: '', querySelectorAll: () => [] };
+  const repo = {
+    path: '/repo', git: true, branch: 'main', detached: false, operation: null,
+    ahead: 0, behind: 0, changes: [], stats: { insertions: 0, deletions: 0 },
+    commits: [{ shortHash: 'abc1234', subject: 'Latest work', author: 'Ali', date: '2026-11-02T00:00:00Z' }],
+  };
+  const state = ctx.gitTabState('project');
+  state.repositories = [repo];
+  ctx.paintGitRepository({ id: 'project' }, state, body);
+  assert.match(body.innerHTML, /Latest commit/);
+  assert.match(body.innerHTML, /Latest work/);
+  assert.doesNotMatch(body.innerHTML, /Recent commits/);
+  assert.doesNotMatch(body.innerHTML, /git-commits/);
+});
+
 // --- paintGitChanges: exercises the actual list/tree render dispatch and
 // the folder-row click wiring, not just the pure tree helpers above. ---
 
@@ -283,4 +336,147 @@ test('a collapsed folder that hides the selected file is highlighted in its plac
   ctx.paintGitChanges({ id: 'p' }, state, repo, fakeBody(list), { repaintDiff: false });
   const folder = list.children.find(c => typeof c.className === 'string' && c.className.startsWith('git-folder-row'));
   assert.equal(folder.className, 'git-folder-row selected');
+});
+
+
+test('Worktrees is a Git subview and preserves the repository across History and Changes', () => {
+  const ctx = loadContext();
+  const history = { selectedRepo: '/repo/selected' };
+  ctx.gitGraphState = () => history;
+  ctx.setProjectGitView('project', 'history');
+  ctx.setProjectGitView('project', 'worktrees');
+  assert.equal(ctx.projectGitView('project'), 'worktrees');
+  assert.match(ctx.gitWorkspaceNavHtml('worktrees'), /data-git-view="worktrees"[^>]*aria-selected="true"/);
+  ctx.setProjectGitView('project', 'changes');
+  assert.equal(ctx.gitTabState('project').selectedRepo, '/repo/selected');
+  ctx.setProjectGitView('project', 'worktrees');
+  ctx.setProjectGitView('project', 'history');
+  assert.equal(history.selectedRepo, '/repo/selected');
+});
+
+test('the Worktrees subview renders inside the Git panel without replacing navigation', () => {
+  const ctx = loadContext();
+  const viewBody = {};
+  const body = { innerHTML: '', querySelectorAll: () => [], querySelector: () => viewBody };
+  let rendered = null;
+  ctx.renderProjectWorktreesTab = (project, host) => { rendered = { project, host }; };
+  const project = { id: 'project' };
+  ctx.setProjectGitView(project, 'worktrees');
+  ctx.renderProjectGitWorkspace(project, body);
+  assert.equal(rendered.project, project);
+  assert.equal(rendered.host, viewBody);
+  assert.match(body.innerHTML, /git-workspace-subnav/);
+});
+
+test('switching Git views keeps the repository row and replaces only the view panel', () => {
+  const ctx = loadContext();
+  const replaced = [];
+  const oldView = { replaceWith(next) { replaced.push(next); } };
+  const tabs = ['changes', 'history', 'worktrees'].map(name => {
+    const attrs = {};
+    const classes = new Set();
+    return {
+      dataset: { gitView: name }, attrs, classes,
+      setAttribute(key, value) { attrs[key] = value; },
+      classList: { toggle(cls, on) { if (on) classes.add(cls); else classes.delete(cls); } },
+    };
+  });
+  const body = { innerHTML: '', querySelectorAll: () => tabs, querySelector: () => oldView };
+  ctx.document = { createElement: () => ({ attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } }) };
+  const hosts = [];
+  ctx.renderProjectGitTab = (project, host) => hosts.push(['changes', host]);
+  ctx.renderProjectGitGraphTab = (project, host) => hosts.push(['history', host]);
+  const project = { id: 'switch' };
+  ctx.renderProjectGitWorkspace(project, body);
+  body.innerHTML = 'header with repository buttons';
+
+  tabs[1].onclick();
+
+  assert.equal(body.innerHTML, 'header with repository buttons', 'the header is not rebuilt');
+  assert.equal(replaced.length, 1);
+  assert.equal(hosts.at(-1)[0], 'history');
+  assert.equal(hosts.at(-1)[1], replaced[0], 'History paints into the new panel');
+  assert.equal(replaced[0].attrs['aria-labelledby'], 'git-workspace-history-tab');
+  assert.equal(tabs[1].attrs['aria-selected'], 'true');
+  assert.ok(tabs[1].classes.has('active'));
+  assert.equal(tabs[0].attrs['aria-selected'], 'false');
+});
+
+test('the repository picker leaves unchanged buttons in place', () => {
+  const ctx = loadContext();
+  ctx.escapeAttr = value => String(value);
+  let writes = 0;
+  let markup = '';
+  const slot = {
+    get innerHTML() { return markup; },
+    set innerHTML(value) { writes++; markup = value; },
+    querySelectorAll: () => [],
+  };
+  const host = { isConnected: true, closest: () => ({ querySelector: () => slot }) };
+  const repos = [{ path: '/api', name: 'api-service' }];
+  ctx.updateGitWorkspaceRepositories({ id: 'p' }, host, repos, '/api', () => {});
+  ctx.updateGitWorkspaceRepositories({ id: 'p' }, host, repos, '/api', () => {});
+  assert.equal(writes, 1);
+});
+
+
+test('repository selection follows Changes, History and Worktrees, preserving attached aliases', () => {
+  const ctx = loadContext();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/project-worktrees-view.js'), 'utf8'), ctx);
+  const history = { selectedRepo: '/api' };
+  ctx.gitGraphState = () => history;
+  ctx.wtTabState('p').repositories = [
+    { id: 'sample', mainPath: '/private/sample', attachedFolders: ['/tmp/sample'], worktrees: [] },
+    { id: 'api', mainPath: '/api', attachedFolders: ['/api'], worktrees: [] },
+  ];
+  ctx.gitTabState('p').selectedRepo = '/tmp/sample';
+  ctx.setProjectGitView('p', 'worktrees');
+  assert.equal(ctx.wtSelectedRepository(ctx.wtTabState('p')).id, 'sample');
+  ctx.wtTabState('p').selectedRepo = 'api';
+  ctx.setProjectGitView('p', 'history');
+  assert.equal(history.selectedRepo, '/api');
+  ctx.setProjectGitView('p', 'worktrees');
+  ctx.wtTabState('p').selectedRepo = 'sample';
+  ctx.setProjectGitView('p', 'changes');
+  assert.equal(ctx.gitTabState('p').selectedRepo, '/tmp/sample');
+});
+
+
+test('the shared Git header keeps repository selection above the three view tabs', () => {
+  const ctx = loadContext();
+  for (const view of ['changes', 'history', 'worktrees']) {
+    const html = ctx.gitWorkspaceNavHtml(view);
+    assert.ok(html.indexOf('git-workspace-repository-row') < html.indexOf('git-workspace-view-row'));
+    assert.match(html, new RegExp('data-git-view="' + view + '"[^>]*aria-selected="true"'));
+    assert.equal((html.match(/id="git-workspace-repository"/g) || []).length, 1);
+  }
+});
+
+test('the shared repository picker keeps project folder order and dispatches the original repository', () => {
+  const ctx = loadContext();
+  ctx.escapeAttr = value => String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+  let buttons;
+  const slot = {
+    innerHTML: '',
+    querySelectorAll: () => (buttons = [0, 1].map(i => ({ dataset: { repoIndex: String(i) } }))),
+  };
+  const host = { isConnected: true, closest: () => ({ querySelector: () => slot }) };
+  let selected = null;
+  ctx.updateGitWorkspaceRepositories({ id: 'p', folders: [{ path: '/sample' }, { path: '/api' }] }, host,
+    [{ path: '/api', name: 'api-service' }, { path: '/sample', name: 'sample-repo' }], '/api', index => { selected = index; });
+  assert.ok(slot.innerHTML.indexOf('sample-repo') < slot.innerHTML.indexOf('api-service'));
+  assert.match(slot.innerHTML, /aria-pressed="true"[^>]*title="\/api"/);
+  buttons[0].onclick();
+  assert.equal(selected, 1);
+  selected = null;
+  buttons[1].onclick();
+  assert.equal(selected, null, 'the already-selected repository does not reload');
+});
+
+test('detached view responses cannot repaint the active Git repository selector', () => {
+  const ctx = loadContext();
+  const slot = { innerHTML: 'current', querySelectorAll: () => [] };
+  const host = { isConnected: false, closest: () => ({ querySelector: () => slot }) };
+  ctx.updateGitWorkspaceRepositories({ id: 'p' }, host, [], null, () => {});
+  assert.equal(slot.innerHTML, 'current');
 });

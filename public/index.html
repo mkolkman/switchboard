@@ -14,6 +14,7 @@
     // applying it later reflows the whole chrome in front of the user.
     document.documentElement.classList.add('platform-' + (window.api ? window.api.platform : 'unknown'));
   </script>
+  <link rel="stylesheet" href="git-graph.css">
 </head>
 <body>
   <div id="app-container">
@@ -207,6 +208,11 @@
   <script src="plans-memory-view.js"></script>
   <script src="sidebar-keyboard.js"></script>
   <script src="sleep-toggle.js"></script>
+  <script src="git-graph-layout.js"></script>
+  <script src="git-graph-render.js"></script>
+  <script src="git-graph-menus.js"></script>
+  <script src="project-git-graph-view.js"></script>
+  <script src="project-worktrees-view.js"></script>
   <script src="app.js"></script>
   <script src="nav-history.js"></script>
   <script src="whats-new.js"></script>
