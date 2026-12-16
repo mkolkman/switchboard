@@ -8895,23 +8895,36 @@ body.kbd-reveal [data-kbd]::after {
 
 /* --- Chat view of a session (Terminal/Chat switch in the session header) --- */
 #session-chat { flex: 1; min-height: 0; display: flex; background: #111118; position: relative; }
-#up-next-bar { display: none; align-items: center; gap: 8px; flex: none; height: 38px; padding: 0 12px; border-bottom: 1px solid rgba(255,255,255,0.07); background: #15151d; -webkit-app-region: no-drag; font-size: 12px; }
-.un-label { font-weight: 700; color: #c4c8ff; }
-.un-pos { color: #7a7a92; white-space: nowrap; }
-.un-chips { display: flex; gap: 4px; min-width: 0; overflow: hidden; }
-.un-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border: 1px solid rgba(255,255,255,0.07); border-radius: 999px; background: rgba(255,255,255,0.03); color: #a8a8c0; font-size: 11.5px; white-space: nowrap; cursor: pointer; }
-.un-chip:hover { color: #e0e0f0; background: rgba(255,255,255,0.06); }
-.un-chip.current { color: #e8e8ff; border-color: rgba(128,136,255,0.55); background: rgba(128,136,255,0.16); }
+#up-next-bar { display: none; align-items: center; gap: 8px; flex: none; min-height: 52px; padding: 8px 16px; border-bottom: 1px solid rgba(255,255,255,0.07); background: #15151d; -webkit-app-region: no-drag; font-size: 12px; flex-wrap: wrap; }
+.un-main { flex: 1 1 240px; min-width: 0; }
+.un-title { font-size: 14px; font-weight: 600; color: #e8e8f6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.un-where { font-size: 11.5px; color: #7a7a92; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.un-pill { padding: 2px 10px; border-radius: 99px; background: rgba(255,255,255,0.06); color: #b8b8d0; font-size: 11.5px; white-space: nowrap; }
+.un-pill--asked { background: rgba(224,160,80,0.16); color: #e8b878; }
+.un-pill--working { background: rgba(120,168,255,0.14); color: #9fc0ff; }
 .un-dot { width: 7px; height: 7px; border-radius: 50%; background: #6f9a94; flex: none; }
 .un-dot.asked { background: #e0a050; }
 .un-dot.working { background: #78a8ff; }
-.un-more { color: #7a7a92; align-self: center; }
 .un-flex { flex: 1; }
-.un-btn { padding: 2px 9px; border: 1px solid rgba(255,255,255,0.09); border-radius: 6px; background: rgba(255,255,255,0.03); color: #b8b8d0; font-size: 11.5px; cursor: pointer; white-space: nowrap; }
+.un-icon { width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: #8a8aa4; font-size: 18px; line-height: 1; cursor: pointer; }
+.un-icon:hover { background: rgba(255,255,255,0.07); color: #e8e8ff; }
+.un-btn { padding: 3px 10px; border: 1px solid rgba(255,255,255,0.09); border-radius: 6px; background: rgba(255,255,255,0.03); color: #b8b8d0; font-size: 11.5px; cursor: pointer; white-space: nowrap; }
 .un-btn:hover { color: #e8e8ff; background: rgba(255,255,255,0.07); }
 .un-btn.on { color: #e8e8ff; border-color: rgba(128,136,255,0.55); background: rgba(128,136,255,0.18); }
+.un-btn kbd { font: inherit; color: #7a7a92; margin-left: 4px; }
+.un-muted { color: #7a7a92; }
+/* The next sessions peek out under the card as edges, the second one inset and fainter, as in Tern. */
+#up-next-foot { display: none; flex: none; padding: 0 0 10px; }
+.un-edges { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.un-edge { height: 28px; margin: 0 18px; background: #15151d; border: 1px solid rgba(255,255,255,0.07); border-top: 0; border-radius: 0 0 12px 12px; overflow: hidden; }
+.un-edge-1 { margin: 0 40px; opacity: .65; }
+.un-edge-btn { display: flex; align-items: center; gap: 8px; width: 100%; height: 100%; padding: 0 14px; border: 0; background: transparent; font-size: 11.5px; color: #a8a8c0; cursor: pointer; white-space: nowrap; text-align: left; }
+.un-edge-btn:hover { background: rgba(255,255,255,0.04); }
+.un-edge-title { color: #e0e0f0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.un-edge-status { flex: 1; min-width: 0; color: #7a7a92; overflow: hidden; text-overflow: ellipsis; }
+.un-foot-row { display: flex; justify-content: center; align-items: center; gap: 10px; padding-top: 10px; font-size: 12px; }
 .un-next { color: #e8e8ff; border-color: rgba(128,136,255,0.4); }
-#up-next-calm { display: none; position: absolute; inset: 38px 0 0 0; z-index: 20; align-items: center; justify-content: center; background: #111118; overflow: auto; }
+#up-next-calm { display: none; position: absolute; inset: 52px 0 0 0; z-index: 20; align-items: center; justify-content: center; background: #111118; overflow: auto; }
 .un-calm-inner { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 24px; max-width: 520px; width: 100%; }
 .un-calm-h { font-size: 20px; font-weight: 600; color: #e0e0f0; }
 .un-calm-sub { color: #7a7a92; font-size: 13px; }

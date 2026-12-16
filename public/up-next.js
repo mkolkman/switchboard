@@ -15,7 +15,7 @@
 const UP_NEXT_KEY = 'upNextActive';
 const UP_NEXT_UNREAD_KEY = 'upNextUnread';
 const PARKED_KEY = 'parkedSessions';
-const UP_NEXT_CHIPS = 6;
+const UP_NEXT_EDGES = 2; // the other sessions that peek out under the card; the footer counts them all
 
 let upNextActive = localStorage.getItem(UP_NEXT_KEY) === '1';
 let upNextIncludeUnread = localStorage.getItem(UP_NEXT_UNREAD_KEY) === '1'; // off until asked for
@@ -23,6 +23,9 @@ let upNextCurrent = null;
 const upNextHistory = []; // sessions moved on from, newest last
 let upNextBarEl = null;
 let upNextCalmEl = null;
+let upNextFootEl = null;
+let upNextSidebarApplied = false; // the sidebar is folded away for Up next
+let upNextSidebarRestore = false; // and was open before
 
 // --- Parked ---
 
@@ -158,24 +161,26 @@ function ensureUpNextDom() {
   if (upNextBarEl) return;
   upNextBarEl = document.createElement('div');
   upNextBarEl.id = 'up-next-bar';
+  upNextFootEl = document.createElement('div');
+  upNextFootEl.id = 'up-next-foot';
   upNextCalmEl = document.createElement('div');
   upNextCalmEl.id = 'up-next-calm';
   terminalArea.prepend(upNextBarEl);
+  terminalArea.appendChild(upNextFootEl);
   terminalArea.appendChild(upNextCalmEl);
   const act = (e) => {
     const el = e.target.closest('[data-un]');
     if (!el) return;
     const what = el.dataset.un;
     if (what === 'next') upNextMoveOn();
-    else if (what === 'prev') upNextGoBack();
-    else if (what === 'chip' || what === 'open') { const id = el.dataset.id; if (id !== upNextCurrent && upNextCurrent) upNextHistory.push(upNextCurrent); upNextBring(id); }
+    else if (what === 'edge' || what === 'open') { const id = el.dataset.id; if (id !== upNextCurrent && upNextCurrent) upNextHistory.push(upNextCurrent); upNextBring(id); }
     else if (what === 'park') showParkMenu(el);
     else if (what === 'parked') showParkedMenu(el);
     else if (what === 'unread') setUpNextUnread(!upNextIncludeUnread);
+    else if (what === 'away') upNextMoveOn();
     else if (what === 'exit') toggleUpNext();
   };
-  upNextBarEl.addEventListener('click', act);
-  upNextCalmEl.addEventListener('click', act);
+  for (const el of [upNextBarEl, upNextFootEl, upNextCalmEl]) el.addEventListener('click', act);
 }
 
 function setUpNextUnread(on) {
@@ -190,6 +195,34 @@ function upNextShortTitle(id) {
   return t.length > 28 ? `${t.slice(0, 27)}…` : t;
 }
 
+/** A session's state in words, as its edge and card header say it. */
+function upNextStatusLabel(id) {
+  if (attentionSessions.has(id)) return 'asks you';
+  if (responseReadySessions.has(id)) return 'done, unread';
+  if (sessionBusyState.get(id) === true) return 'working';
+  return isSessionRunning(id) ? 'waiting for your prompt' : 'ended';
+}
+
+/** The folder a session works in, for the line under its title. */
+function upNextWhere(session) {
+  const dir = String(session.projectPath || '').split('/').filter(Boolean).slice(-2).join('/');
+  return dir || '';
+}
+
+/** Hide the sidebar's list while Up next is on, and bring it back after; the rail stays for the tabs. */
+function upNextFoldSidebar(on) {
+  const sidebar = document.getElementById('sidebar');
+  if (!sidebar || on === upNextSidebarApplied) return;
+  upNextSidebarApplied = on;
+  if (on) {
+    upNextSidebarRestore = !sidebar.classList.contains('collapsed');
+    if (upNextSidebarRestore) { sidebar.classList.add('collapsed'); if (typeof renderSidebarRail === 'function') renderSidebarRail(); }
+  } else if (upNextSidebarRestore) {
+    sidebar.classList.remove('collapsed');
+    upNextSidebarRestore = false;
+  }
+}
+
 function renderUpNext() {
   if (!upNextBarEl && !upNextActive) return;
   ensureUpNextDom();
@@ -197,36 +230,50 @@ function renderUpNext() {
   terminalArea.classList.toggle('up-next-on', on);
   const btn = document.getElementById('up-next-toggle-btn');
   if (btn) btn.classList.toggle('active', upNextActive && !gridViewActive);
-  if (!on) { upNextBarEl.style.display = 'none'; upNextCalmEl.style.display = 'none'; return; }
+  upNextFoldSidebar(on);
+  if (!on) { for (const el of [upNextBarEl, upNextFootEl, upNextCalmEl]) el.style.display = 'none'; return; }
   // With no session open the Sessions tab shows its placeholder or another viewer and hides the
-  // terminal area, which holds the bar and the calm screen: bring it back, as the grid does.
+  // terminal area, which holds the card and the calm screen: bring it back, as the grid does.
   if (!upNextCurrent) {
     for (const viewer of [planViewer, statsViewer, memoryViewer, settingsViewer, jsonlViewer]) viewer.style.display = 'none';
     placeholder.style.display = 'none';
-    terminalHeader.style.display = 'none';
   }
+  terminalHeader.style.display = 'none'; // the card's own header says what it said
   terminalArea.style.display = '';
 
   const ids = upNextIds();
-  const pos = upNextCurrent ? ids.indexOf(upNextCurrent) + 1 : 0;
-  const chips = ids.slice(0, UP_NEXT_CHIPS).map(id => {
-    const asked = attentionSessions.has(id);
-    return `<button type="button" class="un-chip${id === upNextCurrent ? ' current' : ''}" data-un="chip" data-id="${escapeHtml(id)}" title="${escapeHtml(sessionTitle(sessionMap.get(id)))}"><span class="un-dot${asked ? ' asked' : ''}"></span>${escapeHtml(upNextShortTitle(id))}</button>`;
-  }).join('');
-  const more = ids.length > UP_NEXT_CHIPS ? `<span class="un-more">+${ids.length - UP_NEXT_CHIPS}</span>` : '';
+  const others = ids.filter(id => id !== upNextCurrent);
   const parked = parkedSessions.size;
+  const session = upNextCurrent && sessionMap.get(upNextCurrent);
+
+  // The card's header: title, where it works, its state, and what can be done with it.
   upNextBarEl.style.display = 'flex';
   upNextBarEl.innerHTML = `
-    <span class="un-label">Up next</span>
-    <span class="un-pos">${ids.length ? `${pos || '–'} of ${ids.length}` : 'nothing waits'}</span>
-    <span class="un-chips">${chips}${more}</span>
+    <div class="un-main">
+      <div class="un-title">${session ? escapeHtml(sessionTitle(session)) : 'Up next'}</div>
+      <div class="un-where">${session ? escapeHtml(upNextWhere(session)) : 'Sessions that need you'}</div>
+    </div>
+    ${session ? `<span class="un-pill un-pill--${attentionSessions.has(upNextCurrent) ? 'asked' : sessionBusyState.get(upNextCurrent) === true ? 'working' : 'plain'}">${escapeHtml(upNextStatusLabel(upNextCurrent))}</span>` : ''}
     <span class="un-flex"></span>
     <button type="button" class="un-btn${upNextIncludeUnread ? ' on' : ''}" data-un="unread" aria-pressed="${upNextIncludeUnread}" title="Also show sessions that finished a turn you have not read">Unread</button>
     ${parked ? `<button type="button" class="un-btn" data-un="parked" title="Sessions you put aside">Parked ${parked}</button>` : ''}
-    ${upNextCurrent ? `<button type="button" class="un-btn" data-un="park" title="${escapeHtml(kbdTitle('Put this session aside', 'mod+shift+p'))}">Park ▾</button>` : ''}
-    <button type="button" class="un-btn" data-un="prev" title="${escapeHtml(kbdTitle('Back to the previous one', 'mod+shift+j'))}" ${kbdAttrs('mod+shift+j')}>‹</button>
-    <button type="button" class="un-btn un-next" data-un="next" title="${escapeHtml(kbdTitle('Next in the stack', 'mod+j'))}" ${kbdAttrs('mod+j')}>Next ›</button>
-    <button type="button" class="un-btn" data-un="exit" title="${escapeHtml(kbdTitle('Leave Up next', 'mod+shift+u'))}" ${kbdAttrs('mod+shift+u')}>✕</button>`;
+    ${session ? `<button type="button" class="un-btn" data-un="park" title="${escapeHtml(kbdTitle('Put this session aside', 'mod+shift+p'))}">Park ▾</button>` : ''}
+    ${session ? `<button type="button" class="un-icon" data-un="away" aria-label="Put away" title="Put away: on to the next one">×</button>` : ''}
+    <button type="button" class="un-btn" data-un="exit" title="${escapeHtml(kbdTitle('Leave Up next', 'mod+shift+u'))}" ${kbdAttrs('mod+shift+u')}>Leave</button>`;
+
+  // Under the card: the next sessions peek out as edges, and the footer counts them all.
+  if (!upNextCurrent) { upNextFootEl.style.display = 'none'; }
+  else {
+    const edges = others.slice(0, UP_NEXT_EDGES).map((id, i) => `<li class="un-edge un-edge-${i}"><button type="button" class="un-edge-btn" data-un="edge" data-id="${escapeHtml(id)}"><span class="un-dot${attentionSessions.has(id) ? ' asked' : ''}"></span><b class="un-edge-title">${escapeHtml(sessionTitle(sessionMap.get(id)))}</b><span class="un-edge-status">${escapeHtml(upNextStatusLabel(id))}</span></button></li>`).join('');
+    const done = others.filter(id => !attentionSessions.has(id)).length;
+    const waiting = others.length - done;
+    const count = [waiting ? `${waiting} more waiting` : '', done ? `${done} done` : ''].filter(Boolean).join(' · ');
+    upNextFootEl.style.display = 'block';
+    upNextFootEl.innerHTML = `${edges ? `<ul class="un-edges" aria-label="Also up next">${edges}</ul>` : ''}
+      <div class="un-foot-row">${others.length
+        ? `<span class="un-muted">${count}</span><button type="button" class="un-btn un-next" data-un="next" title="${escapeHtml(kbdTitle('Next in the stack', 'mod+j'))}" ${kbdAttrs('mod+j')}>Next <kbd>${kbdLabel('mod+j')}</kbd></button>`
+        : '<span class="un-muted">Nothing else needs you</span>'}</div>`;
+  }
 
   upNextCalmEl.style.display = upNextCurrent ? 'none' : 'flex';
   if (!upNextCurrent) upNextCalmEl.innerHTML = upNextCalmHtml();
