@@ -34,7 +34,7 @@ function helpscoutHandlers({ backend, attachmentDir, openPath }) {
     'helpscout-statuses': (_e, ids) => call(() => backend().getStatuses(Array.isArray(ids) ? ids : [])),
     'helpscout-save-draft': (_e, id, spec) => call(() => backend().saveDraft(id, spec || {})),
     'helpscout-send-reply': (_e, id, spec) => call(() => backend().sendReply(id, spec || {})),
-    'helpscout-add-note': (_e, id, text) => call(() => backend().addNote(id, String(text || ''))),
+    'helpscout-add-note': (_e, id, text, triage) => call(() => backend().addNote(id, String(text || ''), triage || {})),
     'helpscout-assign': (_e, id, assigneeId) => call(() => backend().assign(id, assigneeId || null)),
     'helpscout-set-status': (_e, id, status) => call(() => backend().setStatus(id, String(status || ''))),
     'helpscout-attachment': (_e, convId, attId) => call(() => backend().getAttachment(convId, attId)),
@@ -54,6 +54,7 @@ function helpscoutHandlers({ backend, attachmentDir, openPath }) {
     'helpscout-forward': (_e, id, spec) => call(() => optional('forward')(id, spec || {})),
     'helpscout-addresses': (_e, q, purpose) => call(() => optional('suggestAddresses')(String(q || ''), String(purpose || ''))),
     'helpscout-message-html': (_e, messageId) => call(() => optional('getMessageHtml')(messageId)),
+    'helpscout-set-tags': (_e, id, tags) => call(() => optional('setTags')(id, Array.isArray(tags) ? tags : [])),
     'helpscout-search': (_e, q) => call(() => optional('search')(String(q || ''))),
   };
 }

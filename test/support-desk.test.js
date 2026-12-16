@@ -167,6 +167,30 @@ test('assign, status, notes and attachments go to their own endpoints', async (t
   await assert.rejects(supportDesk.setStatus(1628, 'gone'), /Unknown status/);
 });
 
+test('a note can assign the ticket and set its status after it, only when asked', async (t) => {
+  const calls = fakeDesk(t, ticket());
+  await supportDesk.addNote(1628, 'plain');
+  await supportDesk.addNote(1628, '@lars look', { assigneeId: 8, status: 'pending' });
+  await supportDesk.addNote(1628, 'let go', { assigneeId: null });
+  assert.deepEqual(calls.map(c => [c.method, c.url.replace('https://desk.test/api/v1', ''), c.body]), [
+    ['POST', '/conversations/1628/notes', { body: 'plain' }],
+    ['POST', '/conversations/1628/notes', { body: '@lars look' }],
+    ['PUT', '/conversations/1628/assignee', { assignee_id: 8 }],
+    ['PUT', '/conversations/1628/status', { status: 'pending' }],
+    ['POST', '/conversations/1628/notes', { body: 'let go' }],
+    ['PUT', '/conversations/1628/assignee', { assignee_id: null }],
+  ]);
+  await assert.rejects(supportDesk.addNote(1628, 'x', { status: 'spam' }), /Unknown status/);
+});
+
+test('tags are saved as one clean list', async (t) => {
+  const calls = fakeDesk(t, ticket());
+  await supportDesk.setTags(1628, [' NOHRD ', 'nohrd', '', 'bug']);
+  assert.deepEqual(calls.map(c => [c.method, c.url.replace('https://desk.test/api/v1', ''), c.body]), [
+    ['PUT', '/conversations/1628/tags', { tags: ['nohrd', 'bug'] }],
+  ]);
+});
+
 test('a refusal reads as Support Desk words it', async (t) => {
   fakeDesk(t, ticket());
   global.fetch = async () => new Response(JSON.stringify({ message: 'invalid', errors: { 'to.0': ['The to.0 field must be a valid email address.'] } }), { status: 422 });

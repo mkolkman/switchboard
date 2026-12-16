@@ -210,11 +210,43 @@ async function helpscoutViewWrite(label, call, done) {
 
 // --- Sending a reply ---
 
-const HELPSCOUT_SEND_STATUS_KEY = 'helpscoutSendStatus';
+/**
+ * The status a sent reply leaves the conversation in. As on Support Desk's site most replies finish a
+ * ticket, so it starts on Closed and is chosen anew for every reply (Help Scout keeps its Pending).
+ */
+function helpscoutSendStatus(c) {
+  return helpscoutField(c.id, 'rstatus', c.features?.noteTriage ? 'closed' : 'pending');
+}
 
-/** The status a sent reply leaves the conversation in: the last one picked, else Pending. */
-function helpscoutSendStatus() {
-  try { return localStorage.getItem(HELPSCOUT_SEND_STATUS_KEY) || 'pending'; } catch { return 'pending'; }
+/** A row of status buttons, the chosen one filled: a radio group like the site's. `name` says which one it is. */
+function helpscoutSegments(name, options, value, busy = '', colored = false) {
+  return `<span class="hsv-seg" role="radiogroup" aria-label="${hsvAttr(name)}">${options.map(o => `<button type="button" role="radio" aria-checked="${o === value}" class="hsv-seg-b${o === value ? ' on' : ''}${colored ? ` hsv-seg--${o}` : ''}" data-seg="${name}" data-value="${o}"${busy}>${o[0].toUpperCase() + o.slice(1)}</button>`).join('')}</span>`;
+}
+
+/** The tags of a ticket as chips you can remove, and a field to add one (suggesting the tags on the other tickets). */
+function helpscoutTagsHtml(c, busy) {
+  const known = [...new Set((helpscoutViewState.inbox?.conversations || []).flatMap(x => x.tags || []))].sort();
+  return `<div class="hsv-tags-edit">${c.tags.map(t => `<span class="hsv-tag hsv-tag--edit">${escapeHtml(t)}<button type="button" class="hsv-tag-x" data-tag-remove="${hsvAttr(t)}"${busy} title="Remove this tag">×</button></span>`).join('')}
+    <input type="text" id="hsv-tag-input" class="hsv-tag-input" list="hsv-tag-list" placeholder="Add a tag" spellcheck="false" autocomplete="off"${busy}>
+    <datalist id="hsv-tag-list">${known.filter(t => !c.tags.includes(t)).map(t => `<option value="${hsvAttr(t)}"></option>`).join('')}</datalist></div>`;
+}
+
+/** The first colleague @mentioned in a text, not counting the writer: the same handles Support Desk tells in Slack. */
+function helpscoutFirstMentioned(text, people, meId) {
+  for (const [, handle] of text.matchAll(/(?<![\w@.])@([a-z0-9_-]+)/gi)) {
+    const person = people.find(p => p.mention && p.mention.toLowerCase() === handle.toLowerCase() && p.id !== meId);
+    if (person) return person;
+  }
+  return null;
+}
+
+/** Under a note: who gets the ticket and the status it is left in, both the ticket's own unless changed (as on the site). */
+function helpscoutNoteTriageHtml(c, people, meId, busy) {
+  const assignee = helpscoutField(c.id, 'nassignee', c.assignee?.id ?? '');
+  const mention = helpscoutFirstMentioned(helpscoutField(c.id, 'ntext', ''), people, meId);
+  return `<label class="hsv-control">Assign to <select id="hsv-note-assignee"${busy}><option value="">Unassigned</option>${people.map(p => `<option value="${p.id}"${String(assignee) === String(p.id) ? ' selected' : ''}>${escapeHtml(p.name)}${mention?.id === p.id && p.id !== c.assignee?.id ? ` · from @${escapeHtml(p.mention)}` : ''}</option>`).join('')}</select></label>
+    <div class="hsv-control">then ${helpscoutSegments('nstatus', ['active', 'pending', 'closed'], helpscoutField(c.id, 'nstatus', c.status), busy)}</div>
+    <span class="ws-flex"></span>`;
 }
 
 /** Sends the reply box to the customer, after a confirm; an existing draft is the one sent (helpscout.js sendReply). */
@@ -223,7 +255,7 @@ async function sendHelpscoutReplyNow(c, draft, text, status, rcpt = null) {
   const to = rcpt ? rcpt.to.join(', ') : c.customer.name ? `${c.customer.name} <${c.customer.email}>` : c.customer.email;
   if (rcpt && !rcpt.to.length) { helpscoutViewState.notice = { bad: true, text: 'Fill in who the reply goes to.' }; renderHelpscoutViewMain(); return; }
   const copies = rcpt ? [rcpt.cc.length ? `Cc: ${rcpt.cc.join(', ')}` : '', rcpt.bcc.length ? `Bcc: ${rcpt.bcc.join(', ')}` : ''].filter(Boolean).join('\n') : '';
-  if (!confirm(`Send this reply to ${to} now?${copies ? `\n${copies}` : ''}\n\n#${c.number}: ${c.subject}\nThe conversation is then set to ${status}.`)) return;
+  if (!confirm(`Send this reply to ${to} now?${copies ? `\n${copies}` : ''}\n\n#${c.number}: ${c.subject}\nThe conversation is then set to ${status}${c.assignee || !c.features?.noteTriage ? '' : ' and assigned to you'}.`)) return;
   if (await helpscoutViewWrite('send', () => window.api.sendHelpscoutReply(c.id, { threadId: draft?.id || null, text, status, ...(rcpt || {}) }), 'Reply sent.')) {
     helpscoutClearFields(c.id);
     helpscoutViewState.composerKept = null;
@@ -732,11 +764,14 @@ function renderHelpscoutViewMain() {
       <div class="hsv-subject">${escapeHtml(c.subject)}</div>
       <div class="hsv-meta"><span class="mono">#${c.number}</span>${mailbox || c.mailbox?.name ? `<span>${escapeHtml(mailbox || c.mailbox.name)}</span>` : ''}
         ${can.customer ? '' : `<span title="${hsvAttr(c.customer.email)}">${escapeHtml(c.customer.name || c.customer.email)}${c.customer.name && c.customer.email ? ` &lt;${escapeHtml(c.customer.email)}&gt;` : ''}</span>`}
-        ${c.tags.map(t => `<span class="hsv-tag">${escapeHtml(t)}</span>`).join('')}</div>
+        ${can.tags ? '' : c.tags.map(t => `<span class="hsv-tag">${escapeHtml(t)}</span>`).join('')}</div>
+      ${can.tags ? helpscoutTagsHtml(c, busy) : ''}
       ${can.customer ? helpscoutCustomerHtml(c) : ''}
       <div class="hsv-controls">
-        <label class="hsv-control">Status <select id="hsv-status"${busy}>${HELPSCOUT_STATUSES.map(st => `<option value="${st}"${c.status === st ? ' selected' : ''}>${st[0].toUpperCase() + st.slice(1)}</option>`).join('')}</select></label>
+        <div class="hsv-control">Status ${helpscoutSegments('status', ['active', 'pending', 'closed'], c.status, busy, true)}</div>
+        ${c.status === 'spam' ? '<span class="gh-muted">Marked as spam; choose a status to take it out.</span>' : `<button type="button" class="ws-ghost ws-ghost--sm" id="hsv-spam"${busy}>Mark as spam</button>`}
         <label class="hsv-control">Assignee <select id="hsv-assignee"${busy}><option value="">Unassigned</option>${people.map(p => `<option value="${p.id}"${c.assignee?.id === p.id ? ' selected' : ''}>${escapeHtml(p.name)}${p.id === inbox?.me?.id ? ' (you)' : p.team ? ' (team)' : ''}</option>`).join('')}</select></label>
+        ${inbox?.me?.id && c.assignee?.id !== inbox.me.id ? `<button type="button" class="ws-ghost ws-ghost--sm" id="hsv-take"${busy} title="Assign this ticket to yourself">Take it</button>` : ''}
         <span class="ws-flex"></span>
         <button type="button" class="ws-ghost" id="hsv-session" title="${hsvAttr('A Claude session that knows this ticket and waits for your question')}">${ICONS.claude(12)}<span>Claude session</span></button>
         <button type="button" class="ws-ghost" id="hsv-open" title="Open the conversation in ${hsvAttr(app)}">${PICONS.open(12)}<span>${escapeHtml(app)}</span></button>
@@ -751,6 +786,7 @@ function renderHelpscoutViewMain() {
         <button type="button" class="ws-ghost ws-ghost--sm${s.composer === 'reply' ? ' active' : ''}" data-composer="reply">${draft ? 'Draft reply' : 'Reply'}</button>
         <button type="button" class="ws-ghost ws-ghost--sm${s.composer === 'note' ? ' active' : ''}" data-composer="note">Note</button>
         ${can.forward ? `<button type="button" class="ws-ghost ws-ghost--sm${s.composer === 'forward' ? ' active' : ''}" data-composer="forward">${c.drafts?.forward ? 'Draft forward' : 'Forward'}</button>` : ''}
+        ${c.status !== 'closed' && c.status !== 'spam' ? `<button type="button" class="ws-ghost ws-ghost--sm" id="hsv-close"${busy} title="Set the ticket to closed, without a reply">Close</button>` : ''}
         <span class="ws-flex"></span>
         <span class="gh-muted">${s.composer === 'reply' ? `Save it as a draft in ${escapeHtml(app)}, or send it now.` : s.composer === 'forward' ? 'The whole conversation and its attachments go to another support department; the ticket closes.' : 'Only your team sees a note.'}</span>
       </div>
@@ -765,14 +801,15 @@ function renderHelpscoutViewMain() {
           ? `${helpscoutDraftButtons(c)}
              <span class="ws-flex"></span>
              <button type="button" class="ws-btn" id="hsv-save-draft"${busy}>${s.busy === 'draft' ? 'Saving…' : draft ? 'Save draft' : 'Save as draft'}</button>
-             <label class="hsv-control" title="The status the conversation gets once the reply is sent">then <select id="hsv-send-status"${busy}>${['active', 'pending', 'closed'].map(st => `<option value="${st}"${helpscoutSendStatus() === st ? ' selected' : ''}>${st[0].toUpperCase() + st.slice(1)}</option>`).join('')}</select></label>
+             <div class="hsv-control" title="The status the conversation gets once the reply is sent">After sending ${helpscoutSegments('rstatus', ['closed', 'pending', 'active'], helpscoutSendStatus(c), busy)}</div>
              <button type="button" class="ws-btn ws-btn--primary" id="hsv-send"${busy} title="${hsvAttr(`Send this reply to ${c.customer.email || c.customer.name} now, from ${app}`)}">${s.busy === 'send' ? 'Sending…' : 'Send'}</button>`
           : s.composer === 'forward'
             ? `${c.drafts?.forward ? `<button type="button" class="ws-ghost" id="hsv-discard-forward"${busy}>Discard draft</button>` : ''}
                <span class="ws-flex"></span>
                <button type="button" class="ws-btn" id="hsv-save-forward"${busy}>${s.busy === 'fdraft' ? 'Saving…' : 'Save draft'}</button>
                <button type="button" class="ws-btn ws-btn--primary" id="hsv-forward"${busy}>${s.busy === 'forward' ? 'Forwarding…' : 'Forward and close'}</button>`
-            : `<button type="button" class="ws-btn ws-btn--primary" id="hsv-add-note"${busy}>${s.busy === 'note' ? 'Adding…' : 'Add note'}</button>`}
+            : `${can.noteTriage ? helpscoutNoteTriageHtml(c, people, inbox?.me?.id, busy) : ''}
+               <button type="button" class="ws-btn ws-btn--primary" id="hsv-add-note"${busy}>${s.busy === 'note' ? 'Adding…' : 'Add note'}</button>`}
       </div>
     </div>
   </div></div>`;
@@ -872,11 +909,34 @@ function bindHelpscoutViewMain(c, draft) {
   const closeNotice = helpscoutViewer.querySelector('[data-notice-close]');
   if (closeNotice) closeNotice.onclick = () => { s.notice = null; renderHelpscoutViewMain(); };
   $('#hsv-session').onclick = () => helpscoutSupportSession(c);
-  $('#hsv-status').onchange = (e) => {
-    const status = e.target.value;
-    if (status === 'spam' && !confirm(`Mark #${c.number} as spam?`)) { e.target.value = c.status; return; }
-    helpscoutViewWrite('status', () => window.api.setHelpscoutStatus(c.id, status), `Status set to ${status}.`);
-  };
+  const setStatus = (status) => helpscoutViewWrite('status', () => window.api.setHelpscoutStatus(c.id, status), `Status set to ${status}.`);
+  if ($('#hsv-spam')) $('#hsv-spam').onclick = () => { if (confirm(`Mark #${c.number} as spam?`)) setStatus('spam'); };
+  if ($('#hsv-close')) $('#hsv-close').onclick = () => setStatus('closed');
+  if ($('#hsv-take')) {
+    $('#hsv-take').onclick = () => helpscoutViewWrite('assign', () => window.api.assignHelpscout(c.id, s.inbox.me.id), 'Assigned to you.');
+  }
+  helpscoutViewer.querySelectorAll('[data-seg]').forEach(btn => {
+    btn.onclick = () => {
+      const { seg, value } = btn.dataset;
+      if (seg === 'status') { if (value !== c.status) setStatus(value); return; }
+      // The reply's and the note's choices are kept with their fields, and the text typed stays.
+      s.fields.set(`${c.id}:${seg}`, value);
+      renderHelpscoutViewMain();
+    };
+  });
+  if ($('#hsv-tag-input')) {
+    const save = (tags, done) => helpscoutViewWrite('tags', () => window.api.setHelpscoutTags(c.id, tags), done);
+    const input = $('#hsv-tag-input');
+    input.onkeydown = (e) => {
+      if (e.key !== 'Enter' && e.key !== ',') return;
+      e.preventDefault();
+      const tag = input.value.trim().toLowerCase();
+      if (tag && !c.tags.includes(tag)) save([...c.tags, tag], `Tagged ${tag}.`);
+    };
+    helpscoutViewer.querySelectorAll('[data-tag-remove]').forEach(btn => {
+      btn.onclick = () => save(c.tags.filter(t => t !== btn.dataset.tagRemove), `Removed tag ${btn.dataset.tagRemove}.`);
+    });
+  }
   $('#hsv-assignee').onchange = (e) => {
     const id = e.target.value ? Number(e.target.value) : null;
     const name = e.target.selectedOptions[0]?.textContent || 'nobody';
@@ -889,15 +949,45 @@ function bindHelpscoutViewMain(c, draft) {
   const saveDraft = () => helpscoutViewWrite('draft', () => window.api.saveHelpscoutDraft(c.id, { threadId: draft?.id || null, text: text(), ...((c.features || {}).recipients ? helpscoutRecipientLists(helpscoutReplyRecipients(c)) : {}) }), `Draft saved in ${helpscoutApp()}.`);
   if ($('#hsv-save-draft')) $('#hsv-save-draft').onclick = () => saveDraft();
   bindHelpscoutDraftButtons(c);
-  if ($('#hsv-send-status')) $('#hsv-send-status').onchange = (e) => { try { localStorage.setItem(HELPSCOUT_SEND_STATUS_KEY, e.target.value); } catch {} };
   const can = c.features || {};
   const rcpt = () => (can.recipients ? helpscoutRecipientLists(helpscoutReplyRecipients(c)) : null);
-  if ($('#hsv-send')) $('#hsv-send').onclick = () => sendHelpscoutReplyNow(c, draft, text(), $('#hsv-send-status').value, rcpt());
+  if ($('#hsv-send')) $('#hsv-send').onclick = () => sendHelpscoutReplyNow(c, draft, text(), helpscoutSendStatus(c), rcpt());
   bindHelpscoutTicketFields(c, text);
   if (s.composer === 'note') bindHelpscoutMentions($('#hsv-compose'), s.inbox?.people || []);
+  if (s.composer === 'note' && $('#hsv-note-assignee')) {
+    // The first colleague @mentioned is chosen for you, until you pick someone else; a new first mention chooses again.
+    const people = s.inbox?.people || [];
+    const meId = s.inbox?.me?.id;
+    const select = $('#hsv-note-assignee');
+    const box = $('#hsv-compose');
+    let mentioned = helpscoutFirstMentioned(box.value, people, meId)?.id ?? null;
+    select.onchange = () => s.fields.set(`${c.id}:nassignee`, select.value);
+    box.addEventListener('input', () => {
+      s.fields.set(`${c.id}:ntext`, box.value);
+      const now = helpscoutFirstMentioned(box.value, people, meId)?.id ?? null;
+      if (now === mentioned) return;
+      mentioned = now;
+      const next = String(now ?? c.assignee?.id ?? '');
+      select.value = next;
+      s.fields.set(`${c.id}:nassignee`, next);
+      const person = people.find(p => p.id === now);
+      for (const o of select.options) o.textContent = o.textContent.replace(/ · from @.*$/, '');
+      if (person && person.id !== c.assignee?.id) select.selectedOptions[0].textContent += ` · from @${person.mention}`;
+    });
+  }
   if ($('#hsv-add-note')) {
     $('#hsv-add-note').onclick = async () => {
-      if (await helpscoutViewWrite('note', () => window.api.addHelpscoutNote(c.id, text()), 'Note added.')) {
+      // Only what changed goes along: the note changes nothing else.
+      const triage = {};
+      if (s.composer === 'note' && can.noteTriage) {
+        const picked = helpscoutField(c.id, 'nassignee', null);
+        const assignee = picked === null || picked === '' && !c.assignee ? undefined : picked === '' ? null : Number(picked);
+        if (assignee !== undefined && (assignee ?? null) !== (c.assignee?.id ?? null)) triage.assigneeId = assignee;
+        const status = helpscoutField(c.id, 'nstatus', c.status);
+        if (status !== c.status && ['active', 'pending', 'closed'].includes(status)) triage.status = status;
+      }
+      if (await helpscoutViewWrite('note', () => window.api.addHelpscoutNote(c.id, text(), triage), 'Note added.')) {
+        helpscoutClearFields(c.id);
         s.composerKept = null;
         renderHelpscoutViewMain();
       }

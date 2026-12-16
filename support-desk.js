@@ -170,7 +170,7 @@ function shapeConversation(c, meId) {
 }
 
 // What the tab can do on Support Desk beyond Help Scout's ticket (helpscout-view.js shows it only when set).
-const FEATURES = { recipients: true, customer: true, forward: true, html: true, search: true, previous: true };
+const FEATURES = { recipients: true, customer: true, forward: true, html: true, search: true, previous: true, tags: true, noteTriage: true };
 
 /** An activity line as Support Desk's own timeline words it (activity-line.tsx). */
 function describeActivity(a) {
@@ -369,10 +369,26 @@ async function sendReply(number, { text, status = null, to: givenTo, cc, bcc }) 
   return {};
 }
 
-/** A note for the team; an @handle in it mentions someone (Support Desk reads them itself). */
-async function addNote(number, text) {
+/**
+ * A note for the team; an @handle in it mentions someone (Support Desk reads them itself).
+ * As on the site, the note can also assign the ticket and set its status: `assigneeId` null
+ * unassigns, undefined leaves it; `status` undefined leaves it. The note goes first, so a
+ * refused assign or status never loses the text. (The site's own form does all three in one
+ * request; the API takes the note only, so these are two more calls.)
+ */
+async function addNote(number, text, { assigneeId, status } = {}) {
   if (!String(text || '').trim()) throw new Error('The note is empty.');
+  if (status && !['active', 'pending', 'closed'].includes(status)) throw new Error(`Unknown status: ${status}`);
   await api('POST', `/conversations/${Number(number)}/notes`, { body: String(text) });
+  if (assigneeId !== undefined) await assign(number, assigneeId);
+  if (status) await setStatus(number, status);
+  return {};
+}
+
+/** Replace the ticket's tags with this list. */
+async function setTags(number, tags) {
+  const clean = [...new Set((Array.isArray(tags) ? tags : []).map(t => String(t).trim().toLowerCase()).filter(Boolean))];
+  await api('PUT', `/conversations/${Number(number)}/tags`, { tags: clean });
   return {};
 }
 
@@ -446,7 +462,7 @@ module.exports = {
   getConfig, saveConfig,
   getInbox, getConversation, getStatuses, getAttachment, openAttachment, saveAttachments, attachmentsPrompt, getSessionAttachments,
   draftPrompt: helpscout.draftPrompt, getDraftPrompt, splitDraftReply: helpscout.splitDraftReply,
-  saveDraft, sendReply, addNote, assign, setStatus,
+  saveDraft, sendReply, addNote, assign, setStatus, setTags,
   FEATURES, shapeComposeDraft, setCustomer, saveForwardDraft, discardDraft, forward, suggestAddresses, getMessageHtml, search,
   readSuggestions: helpscout.readSuggestions, setSuggestionStatus: helpscout.setSuggestionStatus, asResult: helpscout.asResult,
 };
