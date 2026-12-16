@@ -14,7 +14,7 @@ function setup({ unreadOn = false } = {}) {
     ...require('../public/up-next-model'),
     localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) },
     document: { createElement: element, getElementById: () => null, querySelector: () => null },
-    terminalArea: element(),
+    terminalArea: element(), planViewer: element(), statsViewer: element(), memoryViewer: element(), settingsViewer: element(), jsonlViewer: element(), placeholder: element(), terminalHeader: element(),
     isMac: true,
     activeTab: 'sessions',
     gridViewActive: false,

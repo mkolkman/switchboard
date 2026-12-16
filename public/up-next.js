@@ -198,6 +198,14 @@ function renderUpNext() {
   const btn = document.getElementById('up-next-toggle-btn');
   if (btn) btn.classList.toggle('active', upNextActive && !gridViewActive);
   if (!on) { upNextBarEl.style.display = 'none'; upNextCalmEl.style.display = 'none'; return; }
+  // With no session open the Sessions tab shows its placeholder or another viewer and hides the
+  // terminal area, which holds the bar and the calm screen: bring it back, as the grid does.
+  if (!upNextCurrent) {
+    for (const viewer of [planViewer, statsViewer, memoryViewer, settingsViewer, jsonlViewer]) viewer.style.display = 'none';
+    placeholder.style.display = 'none';
+    terminalHeader.style.display = 'none';
+  }
+  terminalArea.style.display = '';
 
   const ids = upNextIds();
   const pos = upNextCurrent ? ids.indexOf(upNextCurrent) + 1 : 0;
@@ -207,7 +215,7 @@ function renderUpNext() {
   }).join('');
   const more = ids.length > UP_NEXT_CHIPS ? `<span class="un-more">+${ids.length - UP_NEXT_CHIPS}</span>` : '';
   const parked = parkedSessions.size;
-  upNextBarEl.style.display = '';
+  upNextBarEl.style.display = 'flex';
   upNextBarEl.innerHTML = `
     <span class="un-label">Up next</span>
     <span class="un-pos">${ids.length ? `${pos || '–'} of ${ids.length}` : 'nothing waits'}</span>
