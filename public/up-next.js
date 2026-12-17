@@ -24,6 +24,7 @@ const upNextHistory = []; // sessions moved on from, newest last
 let upNextBarEl = null;
 let upNextCalmEl = null;
 let upNextFootEl = null;
+let upNextHidHeader = false; // the terminal's header is hidden for Up next
 let upNextSidebarApplied = false; // the sidebar is folded away for Up next
 let upNextSidebarRestore = false; // and was open before
 
@@ -181,6 +182,20 @@ function ensureUpNextDom() {
     else if (what === 'exit') toggleUpNext();
   };
   for (const el of [upNextBarEl, upNextFootEl, upNextCalmEl]) el.addEventListener('click', act);
+  // The card's frame, its header and the edges under it change the room the terminal has, and nothing
+  // else refits it: follow the terminals' box so the last rows do not fall below the frame.
+  const box = document.getElementById('terminals');
+  if (box && typeof ResizeObserver === 'function') {
+    let frame = 0;
+    new ResizeObserver(() => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const entry = activeSessionId && !gridViewActive ? openSessions.get(activeSessionId) : null;
+        if (entry && entry.fitAddon && typeof safeFit === 'function') { try { safeFit(entry); } catch {} }
+      });
+    }).observe(box);
+  }
 }
 
 function setUpNextUnread(on) {
@@ -231,13 +246,19 @@ function renderUpNext() {
   const btn = document.getElementById('up-next-toggle-btn');
   if (btn) btn.classList.toggle('active', upNextActive && !gridViewActive);
   upNextFoldSidebar(on);
-  if (!on) { for (const el of [upNextBarEl, upNextFootEl, upNextCalmEl]) el.style.display = 'none'; return; }
+  if (!on) {
+    for (const el of [upNextBarEl, upNextFootEl, upNextCalmEl]) el.style.display = 'none';
+    // Up next hid the terminal's own header (the card's header replaces it): give it back.
+    if (upNextHidHeader) { upNextHidHeader = false; if (activeSessionId && !gridViewActive && terminalArea.style.display !== 'none') terminalHeader.style.display = ''; }
+    return;
+  }
   // With no session open the Sessions tab shows its placeholder or another viewer and hides the
   // terminal area, which holds the card and the calm screen: bring it back, as the grid does.
   if (!upNextCurrent) {
     for (const viewer of [planViewer, statsViewer, memoryViewer, settingsViewer, jsonlViewer]) viewer.style.display = 'none';
     placeholder.style.display = 'none';
   }
+  upNextHidHeader = true;
   terminalHeader.style.display = 'none'; // the card's own header says what it said
   terminalArea.style.display = '';
 
