@@ -1115,8 +1115,7 @@ function observabilityComponentHtml(c) {
         ${tag?.summary ? `<div class="obs-summary">${escapeHtml(tag.summary)}</div>` : ''}
         ${c.bugsnag?.length ? `<div class="obs-sub">Errors while it ran</div>${version === 'staging' ? '<div class="gh-muted">Only production is followed; pick a tag.</div>' : version ? observabilityErrorsHtml(c, version, { rate: true }) : ''}` : ''}
         <div class="obs-sub">What it holds</div>
-        ${version ? observabilityChangesSummaryHtml(c, version) : '<div class="gh-muted">No tags yet.</div>'}
-        ${version ? observabilityEarlierHtml(c, version) : ''}</div>
+        ${version ? observabilityChangesSummaryHtml(c, version) : '<div class="gh-muted">No tags yet.</div>'}</div>
       ${c.flags ? `<div class="gfv-sec"><div class="gh-sec-h">Flags in production <span class="obs-h-tag">${escapeHtml(observabilityProductionTag(c)?.tag || c.tags?.[0]?.name || '')}</span></div>${observabilityFlagsHtml(c)}</div>` : ''}
       ${backend && observabilityAlerts(c).some(a => !OBS_ACTIVE(a)) ? `<div class="gfv-sec">${observabilityAlertsHtml(observabilityAlerts(c), `quiet:${c.id}`, { quietOnly: true })}</div>` : ''}
       ${backend ? `<div class="gfv-sec"><div class="gh-sec-h">Now</div>${grafanaVitalsHtml(c.grafana)}</div>` : ''}
@@ -1142,7 +1141,7 @@ function observabilityEarlierHtml(c, version) {
   if (!earlier.length) return '';
   return `<div class="obs-sub">Earlier releases</div>
     ${earlier.map(t => `<div class="obs-earlier">
-        <div class="obs-parent obs-parent--plain obs-earlier-h"><button type="button" class="obs-comp-link" data-obs-version="${obsAttr(c.id)}|${obsAttr(t.name)}">${escapeHtml(t.name)}</button>${t.date ? `<span class="gh-muted"> · ${escapeHtml(obsDay(t.date))}</span>` : ''}<span class="ws-flex"></span>${t.url ? obsLink(t.url, 'Release on GitHub') : ''}</div>
+        <div class="obs-parent obs-parent--plain obs-earlier-h"><button type="button" class="obs-comp-link" data-obs-changes="${obsAttr(c.id)}|${obsAttr(t.name)}" title="Open the release page of ${obsAttr(t.name)}">${escapeHtml(t.name)}</button>${t.date ? `<span class="gh-muted"> · ${escapeHtml(obsDay(t.date))}</span>` : ''}<span class="ws-flex"></span>${t.url ? obsLink(t.url, 'Release on GitHub') : ''}</div>
         ${t.summary ? `<div class="obs-summary">${escapeHtml(t.summary)}</div>` : ''}
         ${observabilityFeaturesHtml(c.id, t.name)}
       </div>`).join('')}`;
@@ -1160,7 +1159,7 @@ function observabilityChangesHtml(ref) {
         <button type="button" class="obs-comp-link obs-comp-link--up" data-obs-component="${obsAttr(c.id)}">${escapeHtml(c.label)}</button> · ${escapeHtml(tag === 'staging' ? `staging (${c.branch})` : tag)}</div>
       <div class="gfv-meta"><span>All changes${tag === 'staging' ? ' not in production yet' : ''}${t?.date ? `, released ${escapeHtml(obsDay(t.date))}` : ''}</span><span class="ws-flex"></span>${t?.url ? obsLink(t.url, 'Release on GitHub') : ''}</div>
       ${t?.summary ? `<div class="obs-summary">${escapeHtml(t.summary)}</div>` : ''}
-      <div class="gfv-sec">${observabilityFeaturesHtml(c.id, tag)}</div>
+      <div class="gfv-sec">${observabilityFeaturesHtml(c.id, tag)}${observabilityEarlierHtml(c, tag)}</div>
     </div>`;
 }
 
@@ -1205,7 +1204,12 @@ function bindObservabilityPage() {
   for (const service of observabilityPageServices()) {
     if (!g.vitals.has(`${service.platform}|${service.app}`)) loadGrafanaVitals(service).then(() => { if (activeTab === 'grafana' && g.vitals.has(`${service.platform}|${service.app}`)) renderGrafanaMain(); });
   }
-  if (sel.kind === 'changes') loadObservabilityFeatures(...String(sel.id).split('|'));
+  if (sel.kind === 'changes') {
+    const [cid, tag] = String(sel.id).split('|');
+    loadObservabilityFeatures(cid, tag);
+    const comp = observabilityComponent(cid);
+    if (comp && !comp.error) for (const t of observabilityEarlierTags(comp, tag)) loadObservabilityFeatures(cid, t.name);
+  }
   if (sel.kind === 'component') {
     const c = observabilityComponent(sel.id);
     const prod = c && !c.error && observabilityProductionTag(c);
@@ -1213,7 +1217,6 @@ function bindObservabilityPage() {
     if (c?.model === 'tagged' && c.staging) loadObservabilityFeatures(c.id, 'staging');
     const version = c && observabilityVersion(c);
     if (version) loadObservabilityFeatures(c.id, version);
-    if (version) for (const t of observabilityEarlierTags(c, version)) loadObservabilityFeatures(c.id, t.name);
     if (version && version !== 'staging' && c.bugsnag?.length) loadObservabilityProblems(c.id, version, true);
     if (c?.flags) loadObservabilityFlags(c.id);
   }
