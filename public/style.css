@@ -9127,3 +9127,4 @@ body.kbd-reveal [data-kbd]::after {
 
 .obs-earlier { margin-top: 14px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.06); }
 .obs-earlier-h { display: flex; align-items: baseline; gap: 4px; }
+.obs-feat-parent { max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }

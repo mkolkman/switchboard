@@ -913,7 +913,8 @@ function observabilityChangesLineHtml(c, tag) {
   const issues = f.groups.reduce((n, g) => n + g.issues.length, 0);
   const count = issues + f.other.length;
   if (!count) return `<span class="gh-muted">${f.chores.length ? `upkeep only (${f.chores.length})` : 'no changes'}</span>`;
-  const first = f.groups[0]?.parent?.title || f.groups[0]?.issues[0]?.issue.title || f.other[0]?.title || '';
+  // The PR's own issue, not the plan or pitch it hangs under.
+  const first = f.groups[0]?.issues[0]?.issue.title || f.other[0]?.title || '';
   return `<button type="button" class="obs-sum-link" data-obs-changes="${obsAttr(`${c.id}|${tag}`)}" title="All changes in ${obsAttr(tag)}"><b>${count}</b> change${count === 1 ? '' : 's'}<span class="obs-sum-first">${escapeHtml(first)}</span></button>`;
 }
 
@@ -924,15 +925,13 @@ function observabilityChangesSummaryHtml(c, tag) {
   if (f.error) return `<div class="gh-error obs-err">${escapeHtml(f.error)}</div>`;
   if (f.first) return '<div class="gh-muted">The first tag: nothing to compare it with.</div>';
   const items = [];
-  for (const g of f.groups) {
-    if (g.parent) items.push({ title: g.parent.title, url: g.parent.url, number: g.parent.number, n: g.issues.length });
-    else for (const i of g.issues) items.push({ title: i.issue.title, url: i.issue.url, number: i.issue.number, n: 0 });
-  }
+  // The issues the PRs close, each under its own title; the plan or pitch it belongs to is only context.
+  for (const g of f.groups) for (const i of g.issues) items.push({ title: i.issue.title, url: i.issue.url, number: i.issue.number, parent: g.parent?.title || '' });
   const shown = items.slice(0, 5);
   const rest = items.length - shown.length;
   const counts = [rest > 0 && `${rest} more issue${rest === 1 ? '' : 's'}`, f.other.length && `${f.other.length} other change${f.other.length === 1 ? '' : 's'}`, f.chores.length && `${f.chores.length} upkeep`].filter(Boolean);
   return `<div class="obs-feats">
-      ${shown.map(i => `<div class="obs-feat">${obsLink(i.url, `#${i.number}`)}<span class="obs-feat-t">${escapeHtml(i.title)}</span>${i.n ? `<span class="gh-muted">${i.n} issue${i.n === 1 ? '' : 's'}</span>` : ''}</div>`).join('')}
+      ${shown.map(i => `<div class="obs-feat">${obsLink(i.url, `#${i.number}`)}<span class="obs-feat-t">${escapeHtml(i.title)}</span>${i.parent ? `<span class="gh-muted obs-feat-parent" title="${obsAttr(i.parent)}">${escapeHtml(i.parent)}</span>` : ''}</div>`).join('')}
       ${!shown.length && !f.other.length ? '<div class="gh-muted">No changes a user would notice.</div>' : ''}
       <div class="obs-feat-more">${counts.length ? `<span class="gh-muted">${escapeHtml(counts.join(', '))}</span>` : ''}
         <button type="button" class="obs-link" data-obs-changes="${obsAttr(`${c.id}|${tag}`)}">All changes ›</button></div>
