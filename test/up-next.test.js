@@ -28,7 +28,7 @@ function setup({ unreadOn = false } = {}) {
     sessionTitle: (s) => `Session ${s.sessionId}`,
     isSessionRunning: () => true,
     escapeHtml: String,
-    kbdTitle: (l) => l,
+    kbdTitle: (l) => l, chatCanShow: () => true, isChatMode: () => false, toggleSessionViewMode: () => {}, PICONS: { terminal: () => '', messages: () => '' },
     kbdAttrs: () => '',
     kbdLabel: () => '',
     showContextMenu() {},

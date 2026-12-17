@@ -178,6 +178,7 @@ function ensureUpNextDom() {
     else if (what === 'park') showParkMenu(el);
     else if (what === 'parked') showParkedMenu(el);
     else if (what === 'unread') setUpNextUnread(!upNextIncludeUnread);
+    else if (what === 'view') toggleSessionViewMode();
     else if (what === 'away') upNextMoveOn();
     else if (what === 'exit') toggleUpNext();
   };
@@ -276,6 +277,7 @@ function renderUpNext() {
     </div>
     ${session ? `<span class="un-pill un-pill--${attentionSessions.has(upNextCurrent) ? 'asked' : sessionBusyState.get(upNextCurrent) === true ? 'working' : 'plain'}">${escapeHtml(upNextStatusLabel(upNextCurrent))}</span>` : ''}
     <span class="un-flex"></span>
+    ${session && chatCanShow(session) ? `<button type="button" class="un-btn" id="up-next-view-btn" data-un="view"></button>` : ''}
     <button type="button" class="un-btn${upNextIncludeUnread ? ' on' : ''}" data-un="unread" aria-pressed="${upNextIncludeUnread}" title="Also show sessions that finished a turn you have not read">Unread</button>
     ${parked ? `<button type="button" class="un-btn" data-un="parked" title="Sessions you put aside">Parked ${parked}</button>` : ''}
     ${session ? `<button type="button" class="un-btn" data-un="park" title="${escapeHtml(kbdTitle('Put this session aside', 'mod+shift+p'))}">Park ▾</button>` : ''}
@@ -298,6 +300,16 @@ function renderUpNext() {
 
   upNextCalmEl.style.display = upNextCurrent ? 'none' : 'flex';
   if (!upNextCurrent) upNextCalmEl.innerHTML = upNextCalmHtml();
+  upNextPaintViewButton();
+}
+
+/** The card header's Chat/Terminal switch says what a click shows next, as the terminal header's does. */
+function upNextPaintViewButton() {
+  const btn = document.getElementById('up-next-view-btn');
+  if (!btn) return;
+  const chat = isChatMode();
+  btn.innerHTML = chat ? `${PICONS.terminal(12)}<span>Terminal</span>` : `${PICONS.messages(12)}<span>Chat</span>`;
+  btn.title = kbdTitle(chat ? 'Show the session as its terminal' : 'Show the session as a chat conversation', 'mod+shift+c');
 }
 
 /** Nothing waits: how many sessions live and what they do, and what the filters leave out. */

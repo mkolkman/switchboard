@@ -76,6 +76,7 @@ function paintViewModeButton() {
   btn.innerHTML = chat ? `${PICONS.terminal(12)}<span>Terminal</span>` : `${PICONS.messages(12)}<span>Chat</span>`;
   btn.title = kbdTitle(chat ? 'Show the session as its terminal' : 'Show the session as a chat conversation', 'mod+shift+c');
   btn.setAttribute('data-kbd', kbdLabel('mod+shift+c'));
+  if (typeof upNextPaintViewButton === 'function') upNextPaintViewButton();
 }
 
 /**
