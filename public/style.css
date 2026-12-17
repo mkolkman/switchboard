@@ -9124,3 +9124,6 @@ body.kbd-reveal [data-kbd]::after {
 .chat-suggest { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 20px -2px; }
 .chat-suggest-btn { padding: 4px 11px; border-radius: 14px; border: 1px solid rgba(143,220,207,0.28); background: rgba(22,50,48,0.55); color: #bfe9e2; font-size: 12px; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-suggest-btn:hover { background: #1d403c; border-color: rgba(143,220,207,0.5); color: #e2f7f3; }
+
+.obs-earlier { margin-top: 14px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.06); }
+.obs-earlier-h { display: flex; align-items: baseline; gap: 4px; }

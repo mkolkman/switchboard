@@ -1115,13 +1115,37 @@ function observabilityComponentHtml(c) {
         ${tag?.summary ? `<div class="obs-summary">${escapeHtml(tag.summary)}</div>` : ''}
         ${c.bugsnag?.length ? `<div class="obs-sub">Errors while it ran</div>${version === 'staging' ? '<div class="gh-muted">Only production is followed; pick a tag.</div>' : version ? observabilityErrorsHtml(c, version, { rate: true }) : ''}` : ''}
         <div class="obs-sub">What it holds</div>
-        ${version ? observabilityChangesSummaryHtml(c, version) : '<div class="gh-muted">No tags yet.</div>'}</div>
+        ${version ? observabilityChangesSummaryHtml(c, version) : '<div class="gh-muted">No tags yet.</div>'}
+        ${version ? observabilityEarlierHtml(c, version) : ''}</div>
       ${c.flags ? `<div class="gfv-sec"><div class="gh-sec-h">Flags in production <span class="obs-h-tag">${escapeHtml(observabilityProductionTag(c)?.tag || c.tags?.[0]?.name || '')}</span></div>${observabilityFlagsHtml(c)}</div>` : ''}
       ${backend && observabilityAlerts(c).some(a => !OBS_ACTIVE(a)) ? `<div class="gfv-sec">${observabilityAlertsHtml(observabilityAlerts(c), `quiet:${c.id}`, { quietOnly: true })}</div>` : ''}
       ${backend ? `<div class="gfv-sec"><div class="gh-sec-h">Now</div>${grafanaVitalsHtml(c.grafana)}</div>` : ''}
       ${backend && folders.size ? `<div class="gfv-sec"><button type="button" class="obs-chores" data-obs-unfold="dash:${obsAttr(c.id)}"><span class="ghv-fold${dashOpen ? '' : ' shut'}">${PICONS.chevronDown(9)}</span>Dashboards (${(grafanaViewState.dashboards || []).length})</button>
         ${dashOpen ? [...folders].map(([folder, list]) => `<div class="obs-parent obs-parent--plain">${escapeHtml(folder)}</div>${list.map(d => `<button type="button" class="gfv-row" data-obs-dashboard="${obsAttr(d.uid)}">${PICONS.tree(12)}<span class="gfv-row-title">${escapeHtml(d.title)}</span></button>`).join('')}`).join('') : ''}</div>` : ''}
     </div>`;
+}
+
+/** How many releases before the chosen version the page also shows the changes of. */
+const OBS_EARLIER_RELEASES = 10;
+
+/** The tags before a version, newest first: the releases whose changes the version page lists under it. */
+function observabilityEarlierTags(c, version) {
+  const tags = c.tags || [];
+  const at = version === 'staging' ? -1 : tags.findIndex(t => t.name === version);
+  if (version !== 'staging' && at < 0) return [];
+  return tags.slice(at + 1, at + 1 + OBS_EARLIER_RELEASES);
+}
+
+/** Each earlier release with what it held, grouped per version, the version the page is on first. */
+function observabilityEarlierHtml(c, version) {
+  const earlier = observabilityEarlierTags(c, version);
+  if (!earlier.length) return '';
+  return `<div class="obs-sub">Earlier releases</div>
+    ${earlier.map(t => `<div class="obs-earlier">
+        <div class="obs-parent obs-parent--plain obs-earlier-h"><button type="button" class="obs-comp-link" data-obs-version="${obsAttr(c.id)}|${obsAttr(t.name)}">${escapeHtml(t.name)}</button>${t.date ? `<span class="gh-muted"> · ${escapeHtml(obsDay(t.date))}</span>` : ''}<span class="ws-flex"></span>${t.url ? obsLink(t.url, 'Release on GitHub') : ''}</div>
+        ${t.summary ? `<div class="obs-summary">${escapeHtml(t.summary)}</div>` : ''}
+        ${observabilityFeaturesHtml(c.id, t.name)}
+      </div>`).join('')}`;
 }
 
 /** A version's whole list of changes, the page "All changes" leads to. */
@@ -1189,6 +1213,7 @@ function bindObservabilityPage() {
     if (c?.model === 'tagged' && c.staging) loadObservabilityFeatures(c.id, 'staging');
     const version = c && observabilityVersion(c);
     if (version) loadObservabilityFeatures(c.id, version);
+    if (version) for (const t of observabilityEarlierTags(c, version)) loadObservabilityFeatures(c.id, t.name);
     if (version && version !== 'staging' && c.bugsnag?.length) loadObservabilityProblems(c.id, version, true);
     if (c?.flags) loadObservabilityFlags(c.id);
   }
