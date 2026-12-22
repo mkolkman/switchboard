@@ -13,7 +13,9 @@ const path = require('path');
 
 const PANEL_WIDTH = 520;
 // A first guess per row; the page measures itself and reports its height.
-const ROW_HEIGHT = 64;
+const ROW_HEIGHT = 88;
+// The header line above the rows.
+const HEADER_HEIGHT = 22;
 const PANEL_PAD = 12;
 const MAX_HEIGHT = 420;
 const GAP = 10;
@@ -36,7 +38,7 @@ function panelBounds(dialog, height, workArea) {
 }
 
 function panelHeight(rows) {
-  return PANEL_PAD * 2 + Math.min(rows, MAX_ROWS) * ROW_HEIGHT;
+  return PANEL_PAD * 2 + HEADER_HEIGHT + Math.min(rows, MAX_ROWS) * ROW_HEIGHT;
 }
 
 class AccessPanel {
