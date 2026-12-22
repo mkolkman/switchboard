@@ -9151,3 +9151,10 @@ body.kbd-reveal [data-kbd]::after {
 /* Inside the Up next card the bar closes the frame under the terminal. */
 #terminal-area.up-next-on.has-quick-sends #terminals { border-radius: 0; border-bottom: 0; }
 #terminal-area.up-next-on #quick-sends-bar { border: 1px solid rgba(255,255,255,0.09); border-top: 1px solid rgba(255,255,255,0.07); border-radius: 0 0 12px 12px; position: relative; z-index: 2; }
+
+/* Card notes: why a session cannot go on as usual, folded to a count in the Up next header. */
+.un-notes-toggle { margin-left: 8px; padding: 0 7px; border: 1px solid var(--warning, #c98a1b); border-radius: 9px; background: transparent; color: var(--warning, #c98a1b); font: inherit; font-size: 11px; line-height: 16px; cursor: pointer; }
+.un-notes-toggle:hover { background: color-mix(in srgb, var(--warning, #c98a1b) 14%, transparent); }
+.un-notes { list-style: none; margin: 4px 0 0; padding: 0; font-size: 12px; color: var(--text-muted); }
+.un-note { padding: 1px 0; }
+.un-note::before { content: "\2022"; margin-right: 6px; color: var(--warning, #c98a1b); }

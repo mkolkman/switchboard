@@ -181,6 +181,7 @@ function ensureUpNextDom() {
     else if (what === 'view') toggleSessionViewMode();
     else if (what === 'end') { if (upNextCurrent) endSession(upNextCurrent); }
     else if (what === 'away') upNextMoveOn();
+    else if (what === 'notes') { if (upNextCurrent) { if (upNextNotesOpen.has(upNextCurrent)) upNextNotesOpen.delete(upNextCurrent); else upNextNotesOpen.add(upNextCurrent); renderUpNext(); } }
     else if (what === 'exit') toggleUpNext();
   };
   for (const el of [upNextBarEl, upNextFootEl, upNextCalmEl]) el.addEventListener('click', act);
@@ -218,6 +219,35 @@ function upNextStatusLabel(id) {
   if (responseReadySessions.has(id)) return 'done, unread';
   if (sessionBusyState.get(id) === true) return 'working';
   return isSessionRunning(id) ? 'waiting for your prompt' : 'ended';
+}
+
+/** The notes a session's card carries (card-notes.js), from what the page already knows of its PRs and worktree. */
+function sessionCardNotes(id) {
+  const session = sessionMap.get(id);
+  if (!session || typeof cardNotes !== 'function') return [];
+  const prs = typeof sessionContexts === 'function' && typeof sessionCtxPr === 'function'
+    ? sessionContexts(id).filter(c => c.kind === 'pr').map(c => ({ label: c.label, pr: sessionCtxPr(c.key) })) : [];
+  let worktree = null;
+  const project = typeof projectForSession === 'function' ? projectForSession(session)?.project : null;
+  const folder = project && (project.folders || []).find(f => f.mode === 'worktree' && session.projectPath && String(session.projectPath).startsWith(f.path));
+  if (folder && typeof folderGit === 'function') worktree = folderGit(project, folder);
+  return cardNotes({ prs, worktree, session: { running: isSessionRunning(id), messageCount: session.messageCount } });
+}
+
+/** Sessions whose notes are open in full; folded to "N notes" otherwise, so the header stays one line. */
+const upNextNotesOpen = new Set();
+
+function upNextNotesToggleOnly(id) {
+  const notes = sessionCardNotes(id);
+  if (!notes.length) return '';
+  const open = upNextNotesOpen.has(id);
+  return ` <button type="button" class="un-notes-toggle" data-un="notes" aria-expanded="${open}" title="Why this session cannot go on as usual">${escapeHtml(cardNotesCount(notes))} ${open ? '\u25b4' : '\u25be'}</button>`;
+}
+
+function upNextNotesListOnly(id) {
+  if (!upNextNotesOpen.has(id)) return '';
+  const notes = sessionCardNotes(id);
+  return notes.length ? `<ul class="un-notes">${notes.map(n => `<li class="un-note un-note--${n.kind}">${escapeHtml(n.text)}</li>`).join('')}</ul>` : '';
 }
 
 /** The folder a session works in, for the line under its title. */
@@ -274,7 +304,8 @@ function renderUpNext() {
   upNextBarEl.innerHTML = `
     <div class="un-main">
       <div class="un-title">${session ? escapeHtml(sessionTitle(session)) : 'Up next'}</div>
-      <div class="un-where">${session ? escapeHtml(upNextWhere(session)) : 'Sessions that need you'}</div>
+      <div class="un-where">${session ? escapeHtml(upNextWhere(session)) : 'Sessions that need you'}${session ? upNextNotesToggleOnly(upNextCurrent) : ''}</div>
+      ${session ? upNextNotesListOnly(upNextCurrent) : ''}
     </div>
     ${session ? `<span class="un-pill un-pill--${attentionSessions.has(upNextCurrent) ? 'asked' : sessionBusyState.get(upNextCurrent) === true ? 'working' : 'plain'}">${escapeHtml(upNextStatusLabel(upNextCurrent))}</span>` : ''}
     <span class="un-flex"></span>

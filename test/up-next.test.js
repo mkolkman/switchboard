@@ -147,3 +147,20 @@ test('ending the session that is up moves on at once, and Undo brings it back on
   assert.equal(run(context, 'upNextCurrent'), 'a', 'the undone one is back on top');
   assert.equal(shown.at(-1), 'a');
 });
+
+test('card notes fold to a count in the header and open in full on a click', () => {
+  const { context } = setup();
+  Object.assign(context, {
+    ...require('../public/card-notes'),
+    sessionContexts: () => [{ kind: 'pr', key: 'o/r#1', label: '#1' }],
+    sessionCtxPr: () => ({ state: 'OPEN', mergeable: 'CONFLICTING' }),
+  });
+  context.sessionMap.get('a').messageCount = 0;
+  context.attentionSessions.add('a');
+  run(context, 'toggleUpNext()');
+  assert.match(run(context, 'upNextNotesToggleOnly("a")'), /1 note/);
+  assert.equal(run(context, 'upNextNotesListOnly("a")'), '');
+  run(context, 'upNextNotesOpen.add("a")');
+  assert.match(run(context, 'upNextNotesListOnly("a")'), /#1 is not merging: it conflicts/);
+  assert.equal(run(context, 'upNextNotesToggleOnly("b")').includes('note'), true);
+});
