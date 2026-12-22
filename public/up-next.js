@@ -303,6 +303,7 @@ function renderUpNext() {
   upNextCalmEl.style.display = upNextCurrent ? 'none' : 'flex';
   if (!upNextCurrent) upNextCalmEl.innerHTML = upNextCalmHtml();
   upNextPaintViewButton();
+  if (typeof syncQuickSendsBar === 'function') syncQuickSendsBar();
 }
 
 /** The card header's Chat/Terminal switch says what a click shows next, as the terminal header's does. */

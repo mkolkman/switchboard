@@ -9136,3 +9136,18 @@ body.kbd-reveal [data-kbd]::after {
 .end-toast b { color: #f0f0ff; font-weight: 600; }
 .end-toast-undo { padding: 3px 12px; border: 1px solid rgba(128,136,255,0.55); border-radius: 6px; background: rgba(128,136,255,0.18); color: #e8e8ff; font-size: 12px; cursor: pointer; }
 .end-toast-undo:hover { background: rgba(128,136,255,0.3); }
+
+/* Quick sends: phrases sent whole with one click, under the terminal and above the chat's composer. */
+#quick-sends-bar { display: none; flex: none; align-items: center; gap: 6px; padding: 6px 12px; border-top: 1px solid rgba(255,255,255,0.07); background: #15151d; overflow: hidden; }
+.qs-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 16px 0; }
+.qs-label { font-size: 11px; color: #6f6f88; margin-right: 2px; white-space: nowrap; }
+.qs-btn { display: inline-flex; align-items: center; gap: 6px; max-width: 220px; padding: 3px 10px; border: 1px solid rgba(255,255,255,0.1); border-radius: 99px; background: rgba(255,255,255,0.04); color: #c8c8dc; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.qs-btn:hover { color: #f0f0ff; background: rgba(128,136,255,0.18); border-color: rgba(128,136,255,0.5); }
+.qs-text { overflow: hidden; text-overflow: ellipsis; }
+.qs-btn kbd { font: inherit; font-size: 10.5px; color: #7a7a92; }
+.qs-edit { padding: 2px 8px; border: 0; border-radius: 6px; background: transparent; color: #6f6f88; font-size: 12px; cursor: pointer; }
+.qs-edit:hover { color: #e8e8ff; background: rgba(255,255,255,0.07); }
+.qs-edit-text { width: 100%; box-sizing: border-box; min-height: 140px; margin-top: 6px; padding: 8px 10px; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; background: #101018; color: #e0e0f0; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; }
+/* Inside the Up next card the bar closes the frame under the terminal. */
+#terminal-area.up-next-on.has-quick-sends #terminals { border-radius: 0; border-bottom: 0; }
+#terminal-area.up-next-on #quick-sends-bar { border: 1px solid rgba(255,255,255,0.09); border-top: 1px solid rgba(255,255,255,0.07); border-radius: 0 0 12px 12px; position: relative; z-index: 2; }

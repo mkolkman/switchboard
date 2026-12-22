@@ -1660,6 +1660,7 @@ initGridObservers();
     if (handleSessionShortcut(e)) return;
     // Up next: Cmd+Shift+U, Cmd+J, Cmd+Shift+J, Cmd+Shift+P (up-next.js)
     if (handleUpNextKey(e)) return;
+    if (typeof handleQuickSendKey === 'function' && handleQuickSendKey(e)) return;
     // Session navigation: Cmd+Shift+[/], Cmd+Arrow, only while a session is on screen or in
     // a tab whose list it steps through, and not in a text field, where Cmd+Arrow moves the cursor.
     if ((sessionsOnScreen() || splitStepApplies()) && !isEditableTarget(e.target)) handleSessionNavKey(e);

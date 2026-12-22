@@ -203,6 +203,12 @@ function setupTerminalKeyBindings(terminal, container, getSessionId, { onFind } 
       return false;
     }
 
+    // Quick sends: Alt+1 to Alt+0 send the first ten (quick-sends.js)
+    if (typeof handleQuickSendKey === 'function' && handleQuickSendKey(e)) {
+      e._handled = true;
+      return false;
+    }
+
     // Session navigation: Cmd+Shift+[/], Cmd+Up/Down (and Cmd+Arrow in the grid)
     if (isSessionNavKey(e)) {
       if (e.type === 'keydown') { e._handled = true; handleSessionNavKey(e); }

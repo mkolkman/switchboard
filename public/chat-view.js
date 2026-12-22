@@ -85,6 +85,7 @@ function paintViewModeButton() {
  */
 function syncSessionChatView() {
   paintViewModeButton();
+  if (typeof syncQuickSendsBar === 'function') queueMicrotask(syncQuickSendsBar);
   const session = chatSession(activeSessionId);
   const show = isChatMode() && !gridViewActive && chatCanShow(session)
     && terminalArea.style.display !== 'none';
@@ -504,7 +505,7 @@ function renderChatMain({ scrollToEnd = false } = {}) {
   sessionChatEl.innerHTML = `
     <div class="chat-pane chat-pane--main">
       <div class="chat-body" data-scroll="main">${body}${chatPermissionHtml(id)}${chatWorkingHtml(id)}</div>
-      ${t && !t.error ? chatSuggestHtml(id) : ''}
+      ${t && !t.error ? `<div class="qs-row">${typeof quickSendsHtml === 'function' ? quickSendsHtml() : ''}</div>${chatSuggestHtml(id)}` : ''}
       ${chatComposerHtml('main', `Message ${sessionTitle(session)}`)}
     </div>
     ${chatThreadPaneHtml(session)}`;
