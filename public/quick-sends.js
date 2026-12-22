@@ -159,8 +159,9 @@
       barEl.id = 'quick-sends-bar';
       barEl.setAttribute('role', 'group');
       barEl.setAttribute('aria-label', 'Quick sends');
-      const terminals = document.getElementById('terminals');
-      terminals.parentElement.insertBefore(barEl, terminals.nextSibling);
+      // Under the terminal and the file panel beside it, not between them: #terminals sits in #terminal-split.
+      const anchor = document.getElementById('terminal-split') || document.getElementById('terminals');
+      anchor.parentElement.insertBefore(barEl, anchor.nextSibling);
     }
     const show = !!targetSession() && !isChatMode() && area.style.display !== 'none';
     const was = barEl.style.display !== 'none' && barEl.innerHTML !== '';

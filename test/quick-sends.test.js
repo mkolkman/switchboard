@@ -56,7 +56,7 @@ function page({ chatMode = false, activeTab = 'sessions', type = 'claude' } = {}
     sessionChatEl: { querySelector: () => ta },
     requestAnimationFrame: () => {},
     document: {
-      addEventListener() {}, getElementById: (id) => (id === 'terminal-area' ? area : id === 'terminals' ? { parentElement: { insertBefore() {} }, nextSibling: null } : null),
+      addEventListener() {}, getElementById: (id) => (id === 'terminal-area' ? area : id === 'terminal-split' || id === 'terminals' ? { parentElement: { insertBefore() {} }, nextSibling: null } : null),
       createElement: () => bar,
     },
   });
