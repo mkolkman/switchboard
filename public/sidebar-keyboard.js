@@ -54,7 +54,7 @@ async function launchQuickSession() {
 /** Archive the session on screen, as its row's archive button does. */
 function archiveActiveSession() {
   const session = activeSessionId && sessionMap.get(activeSessionId);
-  if (session && !session.archived) toggleArchiveSession(session);
+  if (session && !session.archived) (typeof endSession === 'function' ? endSession(session.sessionId) : toggleArchiveSession(session));
 }
 
 /**

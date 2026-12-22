@@ -858,6 +858,8 @@ terminalArchiveBtn.addEventListener('click', async () => {
   if (activeTaskView || !activeSessionId) return;
   const session = sessionMap.get(activeSessionId) || pendingSessions.get(activeSessionId)?.session;
   if (!session) return;
+  // Archiving waits behind an Undo toast (session-end.js); unarchiving is direct.
+  if (!session.archived && typeof endSession === 'function') { endSession(session.sessionId); return; }
   await toggleArchiveSession(session);
   updateTerminalArchiveButton();
 });

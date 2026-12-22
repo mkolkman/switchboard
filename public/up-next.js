@@ -82,7 +82,7 @@ function upNextIds() {
     known: new Set(sessionMap.keys()),
     attention: attentionSessions,
     unread: responseReadySessions,
-    parked: new Set(parkedSessions.keys()),
+    parked: new Set([...parkedSessions.keys(), ...(typeof endingSessionIds === 'function' ? endingSessionIds() : [])]),
     current: upNextCurrent,
     includeUnread: upNextIncludeUnread,
     waitingSince: (id) => { const s = sessionMap.get(id); return s ? sessionEventTime(s) : 0; },
@@ -179,6 +179,7 @@ function ensureUpNextDom() {
     else if (what === 'parked') showParkedMenu(el);
     else if (what === 'unread') setUpNextUnread(!upNextIncludeUnread);
     else if (what === 'view') toggleSessionViewMode();
+    else if (what === 'end') { if (upNextCurrent) endSession(upNextCurrent); }
     else if (what === 'away') upNextMoveOn();
     else if (what === 'exit') toggleUpNext();
   };
@@ -281,6 +282,7 @@ function renderUpNext() {
     <button type="button" class="un-btn${upNextIncludeUnread ? ' on' : ''}" data-un="unread" aria-pressed="${upNextIncludeUnread}" title="Also show sessions that finished a turn you have not read">Unread</button>
     ${parked ? `<button type="button" class="un-btn" data-un="parked" title="Sessions you put aside">Parked ${parked}</button>` : ''}
     ${session ? `<button type="button" class="un-btn" data-un="park" title="${escapeHtml(kbdTitle('Put this session aside', 'mod+shift+p'))}">Park ▾</button>` : ''}
+    ${session ? `<button type="button" class="un-btn" data-un="end" title="${escapeHtml(kbdTitle('End this session: stop and archive it, with Undo', 'mod+shift+e'))}">End</button>` : ''}
     ${session ? `<button type="button" class="un-icon" data-un="away" aria-label="Put away" title="Put away: on to the next one">×</button>` : ''}
     <button type="button" class="un-btn" data-un="exit" title="${escapeHtml(kbdTitle('Leave Up next', 'mod+shift+u'))}" ${kbdAttrs('mod+shift+u')}>Leave</button>`;
 
@@ -364,6 +366,11 @@ function handleUpNextKey(e) {
     if (e.type === 'keydown' && activeSessionId) parkSession(upNextCurrent || activeSessionId, 'forever');
     return true;
   }
+  if (e.shiftKey && e.code === 'KeyE' && activeTab === 'sessions') {
+    e.preventDefault();
+    if (e.type === 'keydown') { const id = (upNextOn() && upNextCurrent) || activeSessionId; if (id) endSession(id); }
+    return true;
+  }
   if (e.code === 'KeyJ' && upNextOn() && activeTab === 'sessions') {
     e.preventDefault();
     if (e.type === 'keydown') { if (e.shiftKey) upNextGoBack(); else upNextMoveOn(); }
@@ -384,4 +391,16 @@ function installUpNextButton(gridButton) {
   btn.addEventListener('click', toggleUpNext);
   gridButton.parentElement.insertBefore(btn, gridButton);
   if (upNextActive) setTimeout(upNextSync, 0);
+}
+
+/** A session began or stopped waiting to end: the card goes at once, and an undone one comes back on top. */
+function onUpNextEnding(id, what) {
+  if (!upNextOn()) return;
+  if (what === 'begin') {
+    if (id === upNextCurrent) upNextMoveOn({ remember: false });
+    else renderUpNext();
+  } else if (what === 'undo') {
+    if (upNextCurrent && upNextCurrent !== id) upNextHistory.push(upNextCurrent);
+    upNextBring(id);
+  } else renderUpNext();
 }

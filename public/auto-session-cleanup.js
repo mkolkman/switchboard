@@ -24,7 +24,9 @@
     requested.delete(id);
     if (!session) return;
     // toggleArchiveSession stops a running session before archiving it.
-    Promise.resolve(toggleArchiveSession(session)).catch(() => {});
+    // The same wait and Undo as any other End (session-end.js).
+    if (typeof endSession === 'function') endSession(id);
+    else Promise.resolve(toggleArchiveSession(session)).catch(() => {});
   }
 
   window.api.onSessionEndRequested?.((id) => {

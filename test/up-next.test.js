@@ -9,6 +9,7 @@ function setup({ unreadOn = false } = {}) {
   const store = new Map(unreadOn ? [['upNextUnread', '1']] : []);
   const element = () => ({ style: {}, classList: { toggle() {}, add() {}, remove() {} }, addEventListener() {}, prepend() {}, appendChild() {}, set innerHTML(v) { this.html = v; }, get innerHTML() { return this.html; } });
   const shown = [];
+  const ending = new Set();
   const sessions = new Map(['a', 'b', 'c', 'd'].map((id, i) => [id, { sessionId: id, modified: new Date(2026, 0, 1, i).toISOString() }]));
   const context = vm.createContext({
     ...require('../public/up-next-model'),
@@ -39,9 +40,10 @@ function setup({ unreadOn = false } = {}) {
     openSession: (s) => { shown.push(s.sessionId); context.activeSessionId = s.sessionId; context.upNextOnActive(s.sessionId); },
     setInterval() {},
     setTimeout() {},
+    endingSessionIds: () => ending,
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/up-next.js'), 'utf8'), context);
-  return { context, shown, store };
+  return { context, shown, store, ending };
 }
 const run = (context, code) => vm.runInContext(code, context);
 
@@ -130,4 +132,18 @@ test('the keys: Cmd+Shift+U toggles, Cmd+J moves on only inside Up next', () => 
   assert.deepEqual(shown, ['a', 'b']);
   assert.equal(context.handleUpNextKey(key('KeyJ', { shiftKey: true })), true);
   assert.equal(run(context, 'upNextCurrent'), 'a');
+});
+
+test('ending the session that is up moves on at once, and Undo brings it back on top', () => {
+  const { context, shown, ending } = setup();
+  context.attentionSessions.add('a'); context.attentionSessions.add('b');
+  run(context, 'toggleUpNext()');
+  assert.equal(run(context, 'upNextCurrent'), 'a');
+  ending.add('a');
+  run(context, "onUpNextEnding('a', 'begin')");
+  assert.equal(run(context, 'upNextCurrent'), 'b', 'the card is gone and the next shows');
+  ending.delete('a');
+  run(context, "onUpNextEnding('a', 'undo')");
+  assert.equal(run(context, 'upNextCurrent'), 'a', 'the undone one is back on top');
+  assert.equal(shown.at(-1), 'a');
 });
