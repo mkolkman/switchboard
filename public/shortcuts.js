@@ -39,7 +39,7 @@
       ['mod+j / mod+shift+j', 'Up next: the next session in the stack, or back'],
       ['mod+shift+p', 'Park the session: put it aside until you unpark it'],
       ['alt+1', 'Send the first quick send to the session (Alt+2 to Alt+0: the next ones)'],
-      ['mod+shift+e', 'End the session: stop and archive it, with 8 seconds to Undo'],
+      ['mod+shift+e', 'Archive the session: stop and archive it, with 8 seconds to Undo'],
       ['mod+f', 'Search in the terminal'],
     ] },
     { group: 'Chat view', items: [

@@ -9161,3 +9161,5 @@ body.kbd-reveal [data-kbd]::after {
 
 .qs-sep { width: 1px; align-self: stretch; margin: 3px 2px; background: rgba(255,255,255,0.12); }
 .qs-row .chat-suggest-btn { max-width: 320px; }
+
+.un-btn:disabled { opacity: 0.4; cursor: default; }

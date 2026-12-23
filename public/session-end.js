@@ -1,6 +1,6 @@
 // --- End a session, with Undo ---
 // Ending a session (stop it and archive it, as end_session does) waits 8 seconds
-// behind a toast, "Ended <title> · Undo". Nothing has happened to the session
+// behind a toast, "Archived <title> · Undo". Nothing has happened to the session
 // until the time is up, so Undo only has to cancel the wait. Up next drops the
 // card at once (the session counts as put aside while it waits) and Undo brings
 // it back on top. Depends on: app.js (sessionMap), projects-view.js
@@ -53,7 +53,7 @@
     const session = sessionMap.get(id);
     const el = document.createElement('div');
     el.className = 'end-toast';
-    el.innerHTML = `<span class="end-toast-t">Ended <b>${escapeHtml(session ? sessionTitle(session) : 'session')}</b></span><button type="button" class="end-toast-undo">Undo</button>`;
+    el.innerHTML = `<span class="end-toast-t">Archived <b>${escapeHtml(session ? sessionTitle(session) : 'session')}</b></span><button type="button" class="end-toast-undo">Undo</button>`;
     el.querySelector('button').onclick = () => undoEndSession(id);
     toastHost().appendChild(el);
     toasts.set(id, el);

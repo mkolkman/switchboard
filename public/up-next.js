@@ -180,9 +180,7 @@ function ensureUpNextDom() {
     else if (what === 'unread') setUpNextUnread(!upNextIncludeUnread);
     else if (what === 'view') toggleSessionViewMode();
     else if (what === 'end') { if (upNextCurrent) endSession(upNextCurrent); }
-    else if (what === 'away') upNextMoveOn();
     else if (what === 'notes') { if (upNextCurrent) { if (upNextNotesOpen.has(upNextCurrent)) upNextNotesOpen.delete(upNextCurrent); else upNextNotesOpen.add(upNextCurrent); renderUpNext(); } }
-    else if (what === 'exit') toggleUpNext();
   };
   for (const el of [upNextBarEl, upNextFootEl, upNextCalmEl]) el.addEventListener('click', act);
   // The card's frame, its header and the edges under it change the room the terminal has, and nothing
@@ -313,9 +311,8 @@ function renderUpNext() {
     <button type="button" class="un-btn${upNextIncludeUnread ? ' on' : ''}" data-un="unread" aria-pressed="${upNextIncludeUnread}" title="Also show sessions that finished a turn you have not read">Unread</button>
     ${parked ? `<button type="button" class="un-btn" data-un="parked" title="Sessions you put aside">Parked ${parked}</button>` : ''}
     ${session ? `<button type="button" class="un-btn" data-un="park" title="${escapeHtml(kbdTitle('Put this session aside', 'mod+shift+p'))}">Park ▾</button>` : ''}
-    ${session ? `<button type="button" class="un-btn" data-un="end" title="${escapeHtml(kbdTitle('End this session: stop and archive it, with Undo', 'mod+shift+e'))}">End</button>` : ''}
-    ${session ? `<button type="button" class="un-icon" data-un="away" aria-label="Put away" title="Put away: on to the next one">×</button>` : ''}
-    <button type="button" class="un-btn" data-un="exit" title="${escapeHtml(kbdTitle('Leave Up next', 'mod+shift+u'))}" ${kbdAttrs('mod+shift+u')}>Leave</button>`;
+    ${session ? `<button type="button" class="un-btn" data-un="end" title="${escapeHtml(kbdTitle('Archive this session: stop and archive it, with Undo', 'mod+shift+e'))}">Archive</button>` : ''}
+    ${session ? `<button type="button" class="un-btn un-next" data-un="next"${others.length ? '' : ' disabled'} title="${escapeHtml(others.length ? kbdTitle('Next in the stack', 'mod+j') : 'Nothing else needs you')}" ${kbdAttrs('mod+j')}>Next <kbd>${kbdLabel('mod+j')}</kbd></button>` : ''}`;
 
   // Under the card: the next sessions peek out as edges, and the footer counts them all.
   if (!upNextCurrent) { upNextFootEl.style.display = 'none'; }
@@ -327,7 +324,7 @@ function renderUpNext() {
     upNextFootEl.style.display = 'block';
     upNextFootEl.innerHTML = `${edges ? `<ul class="un-edges" aria-label="Also up next">${edges}</ul>` : ''}
       <div class="un-foot-row">${others.length
-        ? `<span class="un-muted">${count}</span><button type="button" class="un-btn un-next" data-un="next" title="${escapeHtml(kbdTitle('Next in the stack', 'mod+j'))}" ${kbdAttrs('mod+j')}>Next <kbd>${kbdLabel('mod+j')}</kbd></button>`
+        ? `<span class="un-muted">${count}</span>`
         : '<span class="un-muted">Nothing else needs you</span>'}</div>`;
   }
 
