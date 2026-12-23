@@ -8896,7 +8896,8 @@ body.kbd-reveal [data-kbd]::after {
 /* --- Chat view of a session (Terminal/Chat switch in the session header) --- */
 #session-chat { flex: 1; min-height: 0; display: flex; background: #111118; position: relative; }
 /* The focused card does not fill the window: a rounded frame with a small margin, header on top, session below, the next ones peeking out under it. */
-#terminal-area.up-next-on { padding: 12px 14px 0; }
+/* The card is centred and at most 1040px wide; on a narrow window it keeps a 28px margin. */
+#terminal-area.up-next-on { padding: 12px max(28px, calc((100% - 1040px) / 2)) 0; }
 #terminal-area.up-next-on #up-next-bar { border: 1px solid rgba(255,255,255,0.09); border-radius: 12px 12px 0 0; position: relative; z-index: 2; }
 #terminal-area.up-next-on #terminals,
 #terminal-area.up-next-on #session-chat { border: 1px solid rgba(255,255,255,0.09); border-top: 0; border-radius: 0 0 12px 12px; overflow: hidden; margin-right: 0; position: relative; z-index: 2; }
@@ -8933,7 +8934,7 @@ body.kbd-reveal [data-kbd]::after {
 .un-edge-status { flex: 1; min-width: 0; color: #7a7a92; overflow: hidden; text-overflow: ellipsis; }
 .un-foot-row { display: flex; justify-content: center; align-items: center; gap: 10px; padding-top: 10px; font-size: 12px; }
 .un-next { color: #e8e8ff; border-color: rgba(128,136,255,0.4); }
-#up-next-calm { display: none; position: absolute; inset: 64px 14px 0 14px; z-index: 20; align-items: center; justify-content: center; background: #111118; overflow: auto; }
+#up-next-calm { display: none; position: absolute; inset: 64px max(28px, calc((100% - 1040px) / 2)) 0; z-index: 20; align-items: center; justify-content: center; background: #111118; overflow: auto; }
 .un-calm-inner { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 24px; max-width: 520px; width: 100%; }
 .un-calm-h { font-size: 20px; font-weight: 600; color: #e0e0f0; }
 .un-calm-sub { color: #7a7a92; font-size: 13px; }
