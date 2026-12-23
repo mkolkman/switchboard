@@ -74,10 +74,13 @@
   }
 
   /** The buttons, and the way to edit them; the same in the bar and in the chat. */
-  function quickSendsHtml() {
+  /** extra: more buttons for the same row, before the edit pencil (the chat adds Haiku's suggestions). */
+  function quickSendsHtml(extra = '') {
     const items = quickSends();
     return `<span class="qs-label" aria-hidden="true">Quick sends</span>
       ${items.map((q, i) => `<button type="button" class="qs-btn" data-qs="${i}" title="${escapeHtml(q.phrase)}"><span class="qs-text">${escapeHtml(quickSendText(q))}</span>${i < 10 ? `<kbd aria-hidden="true">⌥${digitOf(i)}</kbd>` : ''}</button>`).join('')}
+      ${extra ? `<span class="qs-sep" aria-hidden="true"></span>${extra}` : ''}
+      ${extra ? `<span class="qs-sep" aria-hidden="true"></span>${extra}` : ''}
       <button type="button" class="qs-edit" data-qs-edit="1" title="Edit the quick sends">${items.length ? '✎' : '+ Add a quick send'}</button>`;
   }
   root.quickSendsHtml = quickSendsHtml;

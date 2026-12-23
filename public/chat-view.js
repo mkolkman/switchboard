@@ -427,7 +427,7 @@ function chatComposerHtml(key, placeholder) {
   </div>`;
 }
 
-// --- Reply suggestions: Haiku's quick answers to Claude's last reply (chat-suggest.js) ---
+// --- Reply suggestions: Haiku's quick answers to Claude's last reply (chat-suggest.js), in the quick sends row ---
 
 const chatSuggestions = new Map(); // key -> string[] | null (asked, not back yet)
 
@@ -460,7 +460,7 @@ function chatSuggestHtml(id) {
   }
   const list = chatSuggestions.get(input.key);
   if (!list?.length) return '';
-  return `<div class="chat-suggest">${list.map(t => `<button type="button" class="chat-suggest-btn" data-suggest="${chatAttr(t)}" title="Send this reply">${escapeHtml(t)}</button>`).join('')}</div>`;
+  return list.map(t => `<button type="button" class="chat-suggest-btn" data-suggest="${chatAttr(t)}" title="Send this reply">${escapeHtml(t)}</button>`).join('');
 }
 
 function chatWorkingHtml(id) {
@@ -505,7 +505,7 @@ function renderChatMain({ scrollToEnd = false } = {}) {
   sessionChatEl.innerHTML = `
     <div class="chat-pane chat-pane--main">
       <div class="chat-body" data-scroll="main">${body}${chatPermissionHtml(id)}${chatWorkingHtml(id)}</div>
-      ${t && !t.error ? `<div class="qs-row">${typeof quickSendsHtml === 'function' ? quickSendsHtml() : ''}</div>${chatSuggestHtml(id)}` : ''}
+      ${t && !t.error ? `<div class="qs-row">${typeof quickSendsHtml === 'function' ? quickSendsHtml(chatSuggestHtml(id)) : chatSuggestHtml(id)}</div>` : ''}
       ${chatComposerHtml('main', `Message ${sessionTitle(session)}`)}
     </div>
     ${chatThreadPaneHtml(session)}`;

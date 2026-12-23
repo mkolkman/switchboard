@@ -91,3 +91,12 @@ test('plain terminals and other tabs take no quick send', () => {
   assert.equal(page({ type: 'terminal' }).context.handleQuickSendKey(altKey('Digit1')), false);
   assert.equal(page({ activeTab: 'github' }).context.handleQuickSendKey(altKey('Digit1')), false);
 });
+
+test('extra buttons share the row, between the quick sends and the edit pencil', () => {
+  const { context } = page();
+  const html = context.quickSendsHtml('<button class="chat-suggest-btn">Yes please</button>');
+  const at = (needle) => html.indexOf(needle);
+  assert.ok(at('data-qs="0"') < at('Yes please'));
+  assert.ok(at('Yes please') < at('data-qs-edit'));
+  assert.equal(context.quickSendsHtml().includes('qs-sep'), false, 'no separator without extras');
+});
